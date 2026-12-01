@@ -1,0 +1,60 @@
+x0.imp (preprocessed imports): 309 bytes
+x1.imp (oimpdlls / packed import directory blob): 376 bytes
+
+DLL#0  x0_off=0x000
+   dll_name_ptr: u32=0x000000d9 -> x1+0x0d9 = 'KERNEL32.DLL'
+   original IAT destination: stored=0x00001168 (+rvamin 0x1000) -> RVA 0x00002168
+   [ 0] TAG=0x01 NAME  'CreateFileA'            (name bytes @x0+0x009, 11+NUL)
+   [ 1] TAG=0x01 NAME  'WriteFile'              (name bytes @x0+0x016, 9+NUL)
+   [ 2] TAG=0x01 NAME  'CloseHandle'            (name bytes @x0+0x021, 11+NUL)
+   [ 3] TAG=0x01 NAME  'GetTickCount'           (name bytes @x0+0x02e, 12+NUL)
+   [ 4] TAG=0xfe K32ORD thunk_ref=0x000000a0 -> x1+0x0a0 slot=0x80000007
+   end-of-DLL separator byte @x0+0x040 = 0x00 ; 5 function record(s)
+DLL#1  x0_off=0x041
+   dll_name_ptr: u32=0x000000cc -> x1+0x0cc = 'ADVAPI32.dll'
+   original IAT destination: stored=0x000011f8 (+rvamin 0x1000) -> RVA 0x000021f8
+   [ 0] TAG=0x01 NAME  'RegOpenKeyExA'          (name bytes @x0+0x04a, 13+NUL)
+   [ 1] TAG=0x01 NAME  'RegQueryValueExA'       (name bytes @x0+0x059, 16+NUL)
+   [ 2] TAG=0x01 NAME  'RegCloseKey'            (name bytes @x0+0x06b, 11+NUL)
+   end-of-DLL separator byte @x0+0x077 = 0x00 ; 3 function record(s)
+DLL#2  x0_off=0x078
+   dll_name_ptr: u32=0x000000e6 -> x1+0x0e6 = 'OLE32.DLL'
+   original IAT destination: stored=0x00001210 (+rvamin 0x1000) -> RVA 0x00002210
+   [ 0] TAG=0x01 NAME  'CoInitialize'           (name bytes @x0+0x081, 12+NUL)
+   end-of-DLL separator byte @x0+0x08e = 0x00 ; 1 function record(s)
+DLL#3  x0_off=0x08f
+   dll_name_ptr: u32=0x000000f0 -> x1+0x0f0 = 'SHELL32.dll'
+   original IAT destination: stored=0x00001224 (+rvamin 0x1000) -> RVA 0x00002224
+   [ 0] TAG=0xff ORDINAL 256 (u16 @x0+0x098)
+   [ 1] TAG=0xff ORDINAL 257 (u16 @x0+0x09b)
+   end-of-DLL separator byte @x0+0x09d = 0x00 ; 2 function record(s)
+DLL#4  x0_off=0x09e
+   dll_name_ptr: u32=0x000000fc -> x1+0x0fc = 'USER32.DLL'
+   original IAT destination: stored=0x0000119c (+rvamin 0x1000) -> RVA 0x0000219c
+   [ 0] TAG=0x01 NAME  'RegisterClassExA'       (name bytes @x0+0x0a7, 16+NUL)
+   [ 1] TAG=0x01 NAME  'DispatchMessageA'       (name bytes @x0+0x0b9, 16+NUL)
+   [ 2] TAG=0x01 NAME  'TranslateMessage'       (name bytes @x0+0x0cb, 16+NUL)
+   [ 3] TAG=0x01 NAME  'PeekMessageA'           (name bytes @x0+0x0dd, 12+NUL)
+   [ 4] TAG=0x01 NAME  'SetTimer'               (name bytes @x0+0x0eb, 8+NUL)
+   [ 5] TAG=0x01 NAME  'MessageBoxA'            (name bytes @x0+0x0f5, 11+NUL)
+   end-of-DLL separator byte @x0+0x101 = 0x00 ; 6 function record(s)
+DLL#5  x0_off=0x102
+   dll_name_ptr: u32=0x00000107 -> x1+0x107 = 'WS2_32.DLL'
+   original IAT destination: stored=0x000011d0 (+rvamin 0x1000) -> RVA 0x000021d0
+   [ 0] TAG=0x01 NAME  'WSAStartup'             (name bytes @x0+0x10b, 10+NUL)
+   [ 1] TAG=0x01 NAME  'socket'                 (name bytes @x0+0x117, 6+NUL)
+   [ 2] TAG=0x01 NAME  'connect'                (name bytes @x0+0x11f, 7+NUL)
+   [ 3] TAG=0x01 NAME  'send'                   (name bytes @x0+0x128, 4+NUL)
+   [ 4] TAG=0xff ORDINAL 16 (u16 @x0+0x12e)
+   end-of-DLL separator byte @x0+0x130 = 0x00 ; 5 function record(s)
+
+Consumed 305 / 309 bytes of x0.imp
+
+x1.imp descriptor walk (the table the Windows loader reads):
+  desc#0 @x1+0x000 ADVAPI32.dll   OFT=0x00000000 NameRVA=0x000160cc(x1+0x0cc) FT=0x0001608c
+  desc#1 @x1+0x014 KERNEL32.DLL   OFT=0x00000000 NameRVA=0x000160d9(x1+0x0d9) FT=0x00016094
+  desc#2 @x1+0x028 OLE32.DLL      OFT=0x00000000 NameRVA=0x000160e6(x1+0x0e6) FT=0x000160ac
+  desc#3 @x1+0x03c SHELL32.dll    OFT=0x00000000 NameRVA=0x000160f0(x1+0x0f0) FT=0x000160b4
+  desc#4 @x1+0x050 USER32.DLL     OFT=0x00000000 NameRVA=0x000160fc(x1+0x0fc) FT=0x000160bc
+  desc#5 @x1+0x064 WS2_32.DLL     OFT=0x00000000 NameRVA=0x00016107(x1+0x107) FT=0x000160c4
+  desc#6 @x1+0x078: NULL terminator

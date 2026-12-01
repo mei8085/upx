@@ -1,0 +1,165 @@
+
+packed2/sample32.upx.exe:     file format pei-i386
+
+
+Disassembly of section UPX1:
+
+004152e0 <UPX1+0x2e0>:
+  4152e0:	60                   	pusha
+  4152e1:	be 15 50 41 00       	mov    esi,0x415015
+  4152e6:	8d be eb bf fe ff    	lea    edi,[esi-0x14015]
+  4152ec:	57                   	push   edi
+  4152ed:	83 cd ff             	or     ebp,0xffffffff
+  4152f0:	eb 10                	jmp    0x415302
+  4152f2:	90                   	nop
+  4152f3:	90                   	nop
+  4152f4:	90                   	nop
+  4152f5:	90                   	nop
+  4152f6:	90                   	nop
+  4152f7:	90                   	nop
+  4152f8:	8a 06                	mov    al,BYTE PTR [esi]
+  4152fa:	46                   	inc    esi
+  4152fb:	88 07                	mov    BYTE PTR [edi],al
+  4152fd:	47                   	inc    edi
+  4152fe:	01 db                	add    ebx,ebx
+  415300:	75 07                	jne    0x415309
+  415302:	8b 1e                	mov    ebx,DWORD PTR [esi]
+  415304:	83 ee fc             	sub    esi,0xfffffffc
+  415307:	11 db                	adc    ebx,ebx
+  415309:	72 ed                	jb     0x4152f8
+  41530b:	b8 01 00 00 00       	mov    eax,0x1
+  415310:	01 db                	add    ebx,ebx
+  415312:	75 07                	jne    0x41531b
+  415314:	8b 1e                	mov    ebx,DWORD PTR [esi]
+  415316:	83 ee fc             	sub    esi,0xfffffffc
+  415319:	11 db                	adc    ebx,ebx
+  41531b:	11 c0                	adc    eax,eax
+  41531d:	01 db                	add    ebx,ebx
+  41531f:	73 ef                	jae    0x415310
+  415321:	75 09                	jne    0x41532c
+  415323:	8b 1e                	mov    ebx,DWORD PTR [esi]
+  415325:	83 ee fc             	sub    esi,0xfffffffc
+  415328:	11 db                	adc    ebx,ebx
+  41532a:	73 e4                	jae    0x415310
+  41532c:	31 c9                	xor    ecx,ecx
+  41532e:	83 e8 03             	sub    eax,0x3
+  415331:	72 0d                	jb     0x415340
+  415333:	c1 e0 08             	shl    eax,0x8
+  415336:	8a 06                	mov    al,BYTE PTR [esi]
+  415338:	46                   	inc    esi
+  415339:	83 f0 ff             	xor    eax,0xffffffff
+  41533c:	74 74                	je     0x4153b2
+  41533e:	89 c5                	mov    ebp,eax
+  415340:	01 db                	add    ebx,ebx
+  415342:	75 07                	jne    0x41534b
+  415344:	8b 1e                	mov    ebx,DWORD PTR [esi]
+  415346:	83 ee fc             	sub    esi,0xfffffffc
+  415349:	11 db                	adc    ebx,ebx
+  41534b:	11 c9                	adc    ecx,ecx
+  41534d:	01 db                	add    ebx,ebx
+  41534f:	75 07                	jne    0x415358
+  415351:	8b 1e                	mov    ebx,DWORD PTR [esi]
+  415353:	83 ee fc             	sub    esi,0xfffffffc
+  415356:	11 db                	adc    ebx,ebx
+  415358:	11 c9                	adc    ecx,ecx
+  41535a:	75 20                	jne    0x41537c
+  41535c:	41                   	inc    ecx
+  41535d:	01 db                	add    ebx,ebx
+  41535f:	75 07                	jne    0x415368
+  415361:	8b 1e                	mov    ebx,DWORD PTR [esi]
+  415363:	83 ee fc             	sub    esi,0xfffffffc
+  415366:	11 db                	adc    ebx,ebx
+  415368:	11 c9                	adc    ecx,ecx
+  41536a:	01 db                	add    ebx,ebx
+  41536c:	73 ef                	jae    0x41535d
+  41536e:	75 09                	jne    0x415379
+  415370:	8b 1e                	mov    ebx,DWORD PTR [esi]
+  415372:	83 ee fc             	sub    esi,0xfffffffc
+  415375:	11 db                	adc    ebx,ebx
+  415377:	73 e4                	jae    0x41535d
+  415379:	83 c1 02             	add    ecx,0x2
+  41537c:	81 fd 00 f3 ff ff    	cmp    ebp,0xfffff300
+  415382:	83 d1 01             	adc    ecx,0x1
+  415385:	8d 14 2f             	lea    edx,[edi+ebp*1]
+  415388:	83 fd fc             	cmp    ebp,0xfffffffc
+  41538b:	76 0f                	jbe    0x41539c
+  41538d:	8a 02                	mov    al,BYTE PTR [edx]
+  41538f:	42                   	inc    edx
+  415390:	88 07                	mov    BYTE PTR [edi],al
+  415392:	47                   	inc    edi
+  415393:	49                   	dec    ecx
+  415394:	75 f7                	jne    0x41538d
+  415396:	e9 63 ff ff ff       	jmp    0x4152fe
+  41539b:	90                   	nop
+  41539c:	8b 02                	mov    eax,DWORD PTR [edx]
+  41539e:	83 c2 04             	add    edx,0x4
+  4153a1:	89 07                	mov    DWORD PTR [edi],eax
+  4153a3:	83 c7 04             	add    edi,0x4
+  4153a6:	83 e9 04             	sub    ecx,0x4
+  4153a9:	77 f1                	ja     0x41539c
+  4153ab:	01 cf                	add    edi,ecx
+  4153ad:	e9 4c ff ff ff       	jmp    0x4152fe
+  4153b2:	5e                   	pop    esi
+  4153b3:	8d be 00 30 01 00    	lea    edi,[esi+0x13000]
+  4153b9:	8b 07                	mov    eax,DWORD PTR [edi]
+  4153bb:	09 c0                	or     eax,eax
+  4153bd:	74 55                	je     0x415414
+  4153bf:	8b 5f 04             	mov    ebx,DWORD PTR [edi+0x4]
+  4153c2:	8d 84 30 00 50 01 00 	lea    eax,[eax+esi*1+0x15000]
+  4153c9:	01 f3                	add    ebx,esi
+  4153cb:	50                   	push   eax
+  4153cc:	83 c7 08             	add    edi,0x8
+  4153cf:	ff 96 94 50 01 00    	call   DWORD PTR [esi+0x15094]
+  4153d5:	95                   	xchg   ebp,eax
+  4153d6:	8a 07                	mov    al,BYTE PTR [edi]
+  4153d8:	47                   	inc    edi
+  4153d9:	08 c0                	or     al,al
+  4153db:	74 dc                	je     0x4153b9
+  4153dd:	89 f9                	mov    ecx,edi
+  4153df:	79 17                	jns    0x4153f8
+  4153e1:	7a 0e                	jp     0x4153f1
+  4153e3:	8b 07                	mov    eax,DWORD PTR [edi]
+  4153e5:	83 c7 04             	add    edi,0x4
+  4153e8:	8b 84 30 00 50 01 00 	mov    eax,DWORD PTR [eax+esi*1+0x15000]
+  4153ef:	eb 16                	jmp    0x415407
+  4153f1:	0f b7 07             	movzx  eax,WORD PTR [edi]
+  4153f4:	47                   	inc    edi
+  4153f5:	50                   	push   eax
+  4153f6:	47                   	inc    edi
+  4153f7:	b9 57 48 f2 ae       	mov    ecx,0xaef24857
+  4153fc:	55                   	push   ebp
+  4153fd:	ff 96 9c 50 01 00    	call   DWORD PTR [esi+0x1509c]
+  415403:	09 c0                	or     eax,eax
+  415405:	74 07                	je     0x41540e
+  415407:	89 03                	mov    DWORD PTR [ebx],eax
+  415409:	83 c3 04             	add    ebx,0x4
+  41540c:	eb c8                	jmp    0x4153d6
+  41540e:	ff 96 98 50 01 00    	call   DWORD PTR [esi+0x15098]
+  415414:	8b ae a4 50 01 00    	mov    ebp,DWORD PTR [esi+0x150a4]
+  41541a:	8d be 00 f0 ff ff    	lea    edi,[esi-0x1000]
+  415420:	bb 00 10 00 00       	mov    ebx,0x1000
+  415425:	50                   	push   eax
+  415426:	54                   	push   esp
+  415427:	6a 04                	push   0x4
+  415429:	53                   	push   ebx
+  41542a:	57                   	push   edi
+  41542b:	ff d5                	call   ebp
+  41542d:	8d 87 9f 01 00 00    	lea    eax,[edi+0x19f]
+  415433:	80 20 7f             	and    BYTE PTR [eax],0x7f
+  415436:	80 60 28 7f          	and    BYTE PTR [eax+0x28],0x7f
+  41543a:	58                   	pop    eax
+  41543b:	50                   	push   eax
+  41543c:	54                   	push   esp
+  41543d:	50                   	push   eax
+  41543e:	53                   	push   ebx
+  41543f:	57                   	push   edi
+  415440:	ff d5                	call   ebp
+  415442:	58                   	pop    eax
+  415443:	61                   	popa
+  415444:	8d 44 24 80          	lea    eax,[esp-0x80]
+  415448:	6a 00                	push   0x0
+  41544a:	39 c4                	cmp    esp,eax
+  41544c:	75 fa                	jne    0x415448
+  41544e:	83 ec 80             	sub    esp,0xffffff80
+  415451:	e9 aa bb fe ff       	jmp    0x401000
+	...

@@ -1,0 +1,53 @@
+== unpacked/sample32.norel.un.exe ==
+size=68608 machine=i386(0x14c) PE32 chars=0x0102 EXE subsystem=3 dllchar=0x0100
+entry RVA=0x1000 imagebase=0x400000 sectAlign=0x1000 fileAlign=0x200 sizeImage=0x14000 hdrSize=0x400
+  DD[1  IMPORT       ] RVA=0x00002230 size=0x8c
+  DD[5  BASERELOC    ] RVA=0x00003000 size=0x14
+Sections:
+  .text    vaddr=0x00001000 vsize=0x000200 rawptr=0x00000400 rawsize=0x000200 flags=0x60000020
+  .rdata   vaddr=0x00002000 vsize=0x000400 rawptr=0x00000600 rawsize=0x000400 flags=0x40000040
+  .reloc   vaddr=0x00003000 vsize=0x000200 rawptr=0x00000a00 rawsize=0x000200 flags=0x40000040
+  .fill    vaddr=0x00004000 vsize=0x010000 rawptr=0x00000c00 rawsize=0x010000 flags=0x40000040
+Import directory: RVA=0x00002230 size=0x8c (140 bytes)
+  DLL#0 KERNEL32.DLL
+      desc RVA=0x00002230  OFT(ILT)=0x00000000  NameRVA=0x00002000  FirstThunk(IAT)=0x00002168
+      IAT(FT, OFT=0)[ 0] NAME 'CreateFileA'                hint=0   thunkRVA=0x00002046 IAT_slot=0x00002168
+      IAT(FT, OFT=0)[ 1] NAME 'WriteFile'                  hint=0   thunkRVA=0x00002054 IAT_slot=0x0000216c
+      IAT(FT, OFT=0)[ 2] NAME 'CloseHandle'                hint=0   thunkRVA=0x00002060 IAT_slot=0x00002170
+      IAT(FT, OFT=0)[ 3] NAME 'GetTickCount'               hint=0   thunkRVA=0x0000206e IAT_slot=0x00002174
+      IAT(FT, OFT=0)[ 4] ORDINAL 7      thunk=0x80000007  IAT_slot=0x00002178
+      [IAT(FT, OFT=0) #5] null terminator
+  DLL#1 ADVAPI32.dll
+      desc RVA=0x00002244  OFT(ILT)=0x00000000  NameRVA=0x00002023  FirstThunk(IAT)=0x000021f8
+      IAT(FT, OFT=0)[ 0] NAME 'RegOpenKeyExA'              hint=0   thunkRVA=0x0000210e IAT_slot=0x000021f8
+      IAT(FT, OFT=0)[ 1] NAME 'RegQueryValueExA'           hint=0   thunkRVA=0x0000211e IAT_slot=0x000021fc
+      IAT(FT, OFT=0)[ 2] NAME 'RegCloseKey'                hint=0   thunkRVA=0x00002132 IAT_slot=0x00002200
+      [IAT(FT, OFT=0) #3] null terminator
+  DLL#2 OLE32.DLL
+      desc RVA=0x00002258  OFT(ILT)=0x00000000  NameRVA=0x00002030  FirstThunk(IAT)=0x00002210
+      IAT(FT, OFT=0)[ 0] NAME 'CoInitialize'               hint=0   thunkRVA=0x00002140 IAT_slot=0x00002210
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#3 SHELL32.dll
+      desc RVA=0x0000226c  OFT(ILT)=0x00000000  NameRVA=0x0000203a  FirstThunk(IAT)=0x00002224
+      IAT(FT, OFT=0)[ 0] ORDINAL 256    thunk=0x80000100  IAT_slot=0x00002224
+      IAT(FT, OFT=0)[ 1] ORDINAL 257    thunk=0x80000101  IAT_slot=0x00002228
+      [IAT(FT, OFT=0) #2] null terminator
+  DLL#4 USER32.DLL
+      desc RVA=0x00002280  OFT(ILT)=0x00000000  NameRVA=0x0000200d  FirstThunk(IAT)=0x0000219c
+      IAT(FT, OFT=0)[ 0] NAME 'RegisterClassExA'           hint=0   thunkRVA=0x0000207e IAT_slot=0x0000219c
+      IAT(FT, OFT=0)[ 1] NAME 'DispatchMessageA'           hint=0   thunkRVA=0x00002092 IAT_slot=0x000021a0
+      IAT(FT, OFT=0)[ 2] NAME 'TranslateMessage'           hint=0   thunkRVA=0x000020a6 IAT_slot=0x000021a4
+      IAT(FT, OFT=0)[ 3] NAME 'PeekMessageA'               hint=0   thunkRVA=0x000020ba IAT_slot=0x000021a8
+      IAT(FT, OFT=0)[ 4] NAME 'SetTimer'                   hint=0   thunkRVA=0x000020ca IAT_slot=0x000021ac
+      IAT(FT, OFT=0)[ 5] NAME 'MessageBoxA'                hint=0   thunkRVA=0x000020d6 IAT_slot=0x000021b0
+      [IAT(FT, OFT=0) #6] null terminator
+  DLL#5 WS2_32.DLL
+      desc RVA=0x00002294  OFT(ILT)=0x00000000  NameRVA=0x00002018  FirstThunk(IAT)=0x000021d0
+      IAT(FT, OFT=0)[ 0] NAME 'WSAStartup'                 hint=0   thunkRVA=0x000020e4 IAT_slot=0x000021d0
+      IAT(FT, OFT=0)[ 1] NAME 'socket'                     hint=0   thunkRVA=0x000020f2 IAT_slot=0x000021d4
+      IAT(FT, OFT=0)[ 2] NAME 'connect'                    hint=0   thunkRVA=0x000020fc IAT_slot=0x000021d8
+      IAT(FT, OFT=0)[ 3] NAME 'send'                       hint=0   thunkRVA=0x00002106 IAT_slot=0x000021dc
+      IAT(FT, OFT=0)[ 4] ORDINAL 16     thunk=0x80000010  IAT_slot=0x000021e0
+      [IAT(FT, OFT=0) #5] null terminator
+  [null descriptor terminator at desc#6]
+IAT data directory: RVA=0x00000000 size=0x0

@@ -1,0 +1,150 @@
+{
+  "path": "samples/sample32.exe",
+  "size": 68608,
+  "imagebase": 4194304,
+  "bits": 32,
+  "imports": [
+    [
+      "KERNEL32.DLL",
+      [
+        [
+          "name",
+          "CreateFileA"
+        ],
+        [
+          "name",
+          "WriteFile"
+        ],
+        [
+          "name",
+          "CloseHandle"
+        ],
+        [
+          "name",
+          "GetTickCount"
+        ],
+        [
+          "ord",
+          7
+        ]
+      ]
+    ],
+    [
+      "USER32.DLL",
+      [
+        [
+          "name",
+          "RegisterClassExA"
+        ],
+        [
+          "name",
+          "DispatchMessageA"
+        ],
+        [
+          "name",
+          "TranslateMessage"
+        ],
+        [
+          "name",
+          "PeekMessageA"
+        ],
+        [
+          "name",
+          "SetTimer"
+        ],
+        [
+          "name",
+          "MessageBoxA"
+        ]
+      ]
+    ],
+    [
+      "WS2_32.DLL",
+      [
+        [
+          "name",
+          "WSAStartup"
+        ],
+        [
+          "name",
+          "socket"
+        ],
+        [
+          "name",
+          "connect"
+        ],
+        [
+          "name",
+          "send"
+        ],
+        [
+          "ord",
+          16
+        ]
+      ]
+    ],
+    [
+      "ADVAPI32.dll",
+      [
+        [
+          "name",
+          "RegOpenKeyExA"
+        ],
+        [
+          "name",
+          "RegQueryValueExA"
+        ],
+        [
+          "name",
+          "RegCloseKey"
+        ]
+      ]
+    ],
+    [
+      "OLE32.DLL",
+      [
+        [
+          "name",
+          "CoInitialize"
+        ]
+      ]
+    ],
+    [
+      "SHELL32.dll",
+      [
+        [
+          "ord",
+          256
+        ],
+        [
+          "ord",
+          257
+        ]
+      ]
+    ]
+  ],
+  "iat_slots": {
+    "0:0": 8552,
+    "0:1": 8556,
+    "0:2": 8560,
+    "0:3": 8564,
+    "0:4": 8568,
+    "1:0": 8604,
+    "1:1": 8608,
+    "1:2": 8612,
+    "1:3": 8616,
+    "1:4": 8620,
+    "1:5": 8624,
+    "2:0": 8656,
+    "2:1": 8660,
+    "2:2": 8664,
+    "2:3": 8668,
+    "2:4": 8672,
+    "3:0": 8696,
+    "3:1": 8700,
+    "3:2": 8704,
+    "4:0": 8720,
+    "5:0": 8740,
+    "5:1": 8744
+  }
+}

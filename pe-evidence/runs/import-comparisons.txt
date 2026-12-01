@@ -1,0 +1,40 @@
+=== samples/sample32.exe  vs  unpacked/sample32.un.exe ===
+A=samples/sample32.exe
+  machine=0x14c bits=32 import entries=22 descriptors=6
+B=unpacked/sample32.un.exe
+  machine=0x14c bits=32 import entries=22 descriptors=6
+semantic set equality: True
+missing in B (present in A): 0
+extra in B (not in A): 0
+=== samples/sample64.exe  vs  unpacked/sample64.un.exe ===
+A=samples/sample64.exe
+  machine=0x8664 bits=64 import entries=22 descriptors=6
+B=unpacked/sample64.un.exe
+  machine=0x8664 bits=64 import entries=22 descriptors=6
+semantic set equality: True
+missing in B (present in A): 0
+extra in B (not in A): 0
+=== samples/sample32dll.dll  vs  unpacked/sample32dll.un.dll ===
+A=samples/sample32dll.dll
+  machine=0x14c bits=32 import entries=22 descriptors=6
+B=unpacked/sample32dll.un.dll
+  machine=0x14c bits=32 import entries=22 descriptors=6
+semantic set equality: True
+missing in B (present in A): 0
+extra in B (not in A): 0
+=== real/real32.exe  vs  real/real32.un.exe ===
+A=real/real32.exe
+  machine=0x14c bits=32 import entries=60 descriptors=12
+B=real/real32.un.exe
+  machine=0x14c bits=32 import entries=60 descriptors=12
+semantic set equality: True
+missing in B (present in A): 0
+extra in B (not in A): 0
+=== real/real64.exe  vs  real/real64.un.exe ===
+A=real/real64.exe
+  machine=0x8664 bits=64 import entries=60 descriptors=12
+B=real/real64.un.exe
+  machine=0x8664 bits=64 import entries=60 descriptors=12
+semantic set equality: True
+missing in B (present in A): 0
+extra in B (not in A): 0

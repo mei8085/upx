@@ -1,0 +1,13 @@
+{
+  "bits": 32,
+  "dll": false,
+  "imports": [
+    ["KERNEL32.DLL", [["name", "CreateFileA"], ["name", "WriteFile"], ["name", "CloseHandle"], ["name", "GetTickCount"], ["ord", 7]]],
+    ["USER32.DLL", [["name", "RegisterClassExA"], ["name", "DispatchMessageA"], ["name", "TranslateMessage"], ["name", "PeekMessageA"], ["name", "SetTimer"], ["name", "MessageBoxA"]]],
+    ["WS2_32.DLL", [["name", "WSAStartup"], ["name", "socket"], ["name", "connect"], ["name", "send"], ["ord", 16]]],
+    ["ADVAPI32.dll", [["name", "RegOpenKeyExA"], ["name", "RegQueryValueExA"], ["name", "RegCloseKey"]]],
+    ["OLE32.DLL", [["name", "CoInitialize"]]],
+    ["SHELL32.dll", [["ord", 256], ["ord", 257]]]
+  ],
+  "calls": [[0, 0], [0, 1], [0, 2], [1, 5], [2, 3], [3, 0]]
+}

@@ -1,0 +1,64 @@
+== real/real32.upx.exe ==
+size=135680 machine=i386(0x14c) PE32 chars=0x0102 EXE subsystem=3 dllchar=0x8140
+entry RVA=0x49760 imagebase=0x400000 sectAlign=0x1000 fileAlign=0x200 sizeImage=0x4b000 hdrSize=0x200
+  DD[1  IMPORT       ] RVA=0x0004a000 size=0x354
+  DD[5  BASERELOC    ] RVA=0x0004a354 size=0x18
+  DD[9  TLS          ] RVA=0x0004998c size=0x18
+Sections:
+  UPX0     vaddr=0x00001000 vsize=0x028000 rawptr=0x00000200 rawsize=0x000000 flags=0xe0000080
+  UPX1     vaddr=0x00029000 vsize=0x021000 rawptr=0x00000200 rawsize=0x020a00 flags=0xe0000040
+  UPX2     vaddr=0x0004a000 vsize=0x001000 rawptr=0x00020c00 rawsize=0x000400 flags=0xc0000040
+Import directory: RVA=0x0004a000 size=0x354 (852 bytes)
+  DLL#0 ADVAPI32.dll
+      desc RVA=0x0004a000  OFT(ILT)=0x00000000  NameRVA=0x0004a170  FirstThunk(IAT)=0x0004a104
+      IAT(FT, OFT=0)[ 0] NAME 'RegCloseKey'                hint=0   thunkRVA=0x0004a292 IAT_slot=0x0004a104
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#1 api-ms-win-crt-environment-l1-1-0.dll
+      desc RVA=0x0004a014  OFT(ILT)=0x00000000  NameRVA=0x0004a17d  FirstThunk(IAT)=0x0004a10c
+      IAT(FT, OFT=0)[ 0] NAME '__p__environ'               hint=0   thunkRVA=0x0004a2a0 IAT_slot=0x0004a10c
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#2 api-ms-win-crt-heap-l1-1-0.dll
+      desc RVA=0x0004a028  OFT(ILT)=0x00000000  NameRVA=0x0004a1a3  FirstThunk(IAT)=0x0004a114
+      IAT(FT, OFT=0)[ 0] NAME 'free'                       hint=0   thunkRVA=0x0004a2ae IAT_slot=0x0004a114
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#3 api-ms-win-crt-locale-l1-1-0.dll
+      desc RVA=0x0004a03c  OFT(ILT)=0x00000000  NameRVA=0x0004a1c2  FirstThunk(IAT)=0x0004a11c
+      IAT(FT, OFT=0)[ 0] NAME '_configthreadlocale'        hint=0   thunkRVA=0x0004a2b4 IAT_slot=0x0004a11c
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#4 api-ms-win-crt-math-l1-1-0.dll
+      desc RVA=0x0004a050  OFT(ILT)=0x00000000  NameRVA=0x0004a1e3  FirstThunk(IAT)=0x0004a124
+      IAT(FT, OFT=0)[ 0] NAME '__setusermatherr'           hint=0   thunkRVA=0x0004a2ca IAT_slot=0x0004a124
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#5 api-ms-win-crt-runtime-l1-1-0.dll
+      desc RVA=0x0004a064  OFT(ILT)=0x00000000  NameRVA=0x0004a202  FirstThunk(IAT)=0x0004a12c
+      IAT(FT, OFT=0)[ 0] NAME 'exit'                       hint=0   thunkRVA=0x0004a2dc IAT_slot=0x0004a12c
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#6 api-ms-win-crt-stdio-l1-1-0.dll
+      desc RVA=0x0004a078  OFT(ILT)=0x00000000  NameRVA=0x0004a224  FirstThunk(IAT)=0x0004a134
+      IAT(FT, OFT=0)[ 0] NAME 'fflush'                     hint=0   thunkRVA=0x0004a2e2 IAT_slot=0x0004a134
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#7 api-ms-win-crt-string-l1-1-0.dll
+      desc RVA=0x0004a08c  OFT(ILT)=0x00000000  NameRVA=0x0004a244  FirstThunk(IAT)=0x0004a13c
+      IAT(FT, OFT=0)[ 0] NAME 'strncmp'                    hint=0   thunkRVA=0x0004a2ea IAT_slot=0x0004a13c
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#8 KERNEL32.DLL
+      desc RVA=0x0004a0a0  OFT(ILT)=0x00000000  NameRVA=0x0004a265  FirstThunk(IAT)=0x0004a144
+      IAT(FT, OFT=0)[ 0] NAME 'LoadLibraryA'               hint=0   thunkRVA=0x0004a312 IAT_slot=0x0004a144
+      IAT(FT, OFT=0)[ 1] NAME 'ExitProcess'                hint=0   thunkRVA=0x0004a2f4 IAT_slot=0x0004a148
+      IAT(FT, OFT=0)[ 2] NAME 'GetProcAddress'             hint=0   thunkRVA=0x0004a302 IAT_slot=0x0004a14c
+      IAT(FT, OFT=0)[ 3] NAME 'VirtualProtect'             hint=0   thunkRVA=0x0004a320 IAT_slot=0x0004a150
+      [IAT(FT, OFT=0) #4] null terminator
+  DLL#9 ole32.dll
+      desc RVA=0x0004a0b4  OFT(ILT)=0x00000000  NameRVA=0x0004a272  FirstThunk(IAT)=0x0004a158
+      IAT(FT, OFT=0)[ 0] NAME 'CoInitialize'               hint=0   thunkRVA=0x0004a330 IAT_slot=0x0004a158
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#10 USER32.dll
+      desc RVA=0x0004a0c8  OFT(ILT)=0x00000000  NameRVA=0x0004a27c  FirstThunk(IAT)=0x0004a160
+      IAT(FT, OFT=0)[ 0] NAME 'MessageBoxA'                hint=0   thunkRVA=0x0004a33e IAT_slot=0x0004a160
+      [IAT(FT, OFT=0) #1] null terminator
+  DLL#11 WS2_32.dll
+      desc RVA=0x0004a0dc  OFT(ILT)=0x00000000  NameRVA=0x0004a287  FirstThunk(IAT)=0x0004a168
+      IAT(FT, OFT=0)[ 0] NAME 'recv'                       hint=0   thunkRVA=0x0004a34c IAT_slot=0x0004a168
+      [IAT(FT, OFT=0) #1] null terminator
+  [null descriptor terminator at desc#12]
+IAT data directory: RVA=0x00000000 size=0x0
