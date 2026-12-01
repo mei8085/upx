@@ -743,6 +743,21 @@ static noinline int do_option(int optc, const char *arg) {
     case 679:
         opt->o_unix.catch_sigsegv = true;
         break;
+    // GNU security attributes (PT_GNU_STACK / PT_GNU_RELRO / PT_GNU_PROPERTY)
+    case 940: // --allow-security-degradation
+    case 941: // --accept-security-degradation (alias)
+    case 942: // --allow-degraded-security (alias)
+    case 943: // --allow-security-regression (alias)
+    case 944: // --force-security-degradation (alias)
+    case 945: // --ignore-gnu-security (alias)
+        opt->o_unix.allow_security_degradation = true;
+        break;
+    case 946: // --security-report
+    case 947: // --gnu-security (alias)
+    case 948: // --security-info (alias)
+        opt->o_unix.security_report = true;
+        set_cmd(CMD_FILEINFO);
+        break;
     // ps1/exe
     case 670:
         opt->ps1_exe.boot_only = true;
@@ -958,6 +973,16 @@ int main_get_options(int argc, char **argv) {
         {"force-pie", 0x90, N, 677},
         {"android-old", 0, N, 678},
         {"catch-sigsegv", 0, N, 679},
+        // GNU security attribute handling (ELF)
+        {"allow-security-degradation", 0, N, 940}, // accept lost CET/BTI/PAC in stub
+        {"accept-security-degradation", 0, N, 941},
+        {"allow-degraded-security", 0, N, 942},
+        {"allow-security-regression", 0, N, 943},
+        {"force-security-degradation", 0, N, 944},
+        {"ignore-gnu-security", 0, N, 945},
+        {"security-report", 0x10, N, 946}, // detailed GNU security assessment
+        {"gnu-security", 0x10, N, 947},
+        {"security-info", 0x10, N, 948},
         // ps1/exe
         {"boot-only", 0x90, N, 670},
         {"no-align", 0x90, N, 671},
@@ -1078,6 +1103,12 @@ void main_get_envoptions() {
         {"no-lzma", 0x10, N, 722}, // disable all_methods_use_lzma
         {"prefer-nrv", 0x10, N, 723},
         {"prefer-ucl", 0x10, N, 724},
+
+        // GNU security attribute handling (ELF)
+        {"allow-security-degradation", 0, N, 940},
+        {"accept-security-degradation", 0, N, 941},
+        {"allow-degraded-security", 0, N, 942},
+        {"ignore-gnu-security", 0, N, 945},
 
         // win32/pe
         {"compress-exports", 2, N, 630},

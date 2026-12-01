@@ -167,6 +167,12 @@ struct Options final {
         bool android_old;       // < Android_10 ==> no memfd_create, inconsistent __NR_ftruncate
         bool force_pie;         // choose DF_1_PIE instead of is_shlib
         bool catch_sigsegv;     // to debug hardware or de-compressor
+        // GNU security attributes (PT_GNU_STACK / PT_GNU_RELRO /
+        // PT_GNU_PROPERTY with CET/BTI/PAC): by default packing an ELF that
+        // declares CPU mitigations the stub cannot provide is refused unless
+        // the degradation is explicitly accepted.
+        bool allow_security_degradation; // explicit opt-in to lost CPU mitigations
+        bool security_report;    // --security-report: detailed GNU security assessment
     } o_unix;
     struct {
         bool boot_only;

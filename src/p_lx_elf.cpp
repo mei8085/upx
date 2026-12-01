@@ -3980,7 +3980,8 @@ PackLinuxElf32::generateElfHdr(
         h2->ehdr.e_shstrndx = 0;
     }
 
-    unsigned phnum_o = 2 + n_phdrx;  // C_BASE, C_TEXT
+    unsigned const n_man32 = sec_manifest.empty() ? 0u : 1u;  // UPX security manifest note
+    unsigned phnum_o = 2 + n_phdrx + n_man32;  // C_BASE, C_TEXT, phdrx, manifest
     set_te16(&h2->ehdr.e_phnum, phnum_o);
 
     // Info for OS kernel to set the brk()
@@ -4013,12 +4014,27 @@ PackLinuxElf32::generateElfHdr(
     u64_t const zero_pad = 0;
     unsigned uva0 = get_te32(&h2->phdr[C_TEXT].p_vaddr);
     unsigned off_o = 0;
+    unsigned const n_extra32 = n_phdrx + n_man32;
     for (unsigned phase = 0; phase < 2; ++phase) { // 0: Phdrs;  1: bodies
         off_o = sizeof(Elf32_Ehdr) + phnum_o * sizeof(Elf32_Phdr);
-        for (unsigned j = 0; j < n_phdrx; ++j) {
-            Elf32_Phdr phtmp = *phdrx[j];
+        for (unsigned j = 0; j < n_extra32; ++j) {
+            bool const is_man = (j >= n_phdrx);
+            Elf32_Phdr phtmp;
+            unsigned off_i = 0;
+            const byte *man_body = nullptr;
+            if (!is_man) {
+                phtmp = *phdrx[j];
+                off_i = get_te32(&phtmp.p_offset);
+            }
+            else { // synthetic UPX GNU-security manifest PT_NOTE
+                memset(&phtmp, 0, sizeof(phtmp));
+                set_te32(&phtmp.p_type, PT_NOTE32);
+                set_te32(&phtmp.p_flags, Elf32_Phdr::PF_R);
+                set_te32(&phtmp.p_align, 4);
+                set_te32(&phtmp.p_filesz, (unsigned) sec_manifest.size());
+                man_body = (const byte *) sec_manifest.data();
+            }
             phtmp.p_vaddr = phtmp.p_paddr = 0;
-            unsigned const off_i = get_te32(&phtmp.p_offset);
             unsigned const align = get_te32(&phtmp.p_align);
             unsigned const filesz = get_te32(&phtmp.p_filesz);
             unsigned pad = 0;
@@ -4034,7 +4050,24 @@ PackLinuxElf32::generateElfHdr(
             }
             if (1==phase) {
                 if (pad) fo->write(&zero_pad, pad);
-                if (filesz) fo->write(&file_image[off_i], filesz);  // body
+                if (filesz) {
+                    if (is_man)
+                        fo->write(man_body, (size_t) filesz);  // manifest note body
+                    else {
+                        const byte *body = &file_image[off_i];  // body
+                        std::string patched;
+                        if (sec_strip_cpu_notes
+                        &&  PT_NOTE32 == get_te32(&phtmp.p_type)) {
+                            // Accepted degradation: do not propagate live-looking
+                            // CET/BTI/PAC feature declarations in copied notes.
+                            patched = upx::elfsec::neutralize_cpu_mitigation_notes(
+                                body, (size_t) filesz,
+                                (bele == &N_BELE_RTP::be_policy));
+                            body = (const byte *) patched.data();
+                        }
+                        fo->write(body, (size_t) filesz);
+                    }
+                }
             }
             off_o += filesz;
         }
@@ -4289,7 +4322,8 @@ PackLinuxElf64::generateElfHdr(
     }
 
     unsigned const phnum_i = get_te16(&h2->ehdr.e_phnum);
-    unsigned       phnum_o = 2 + n_phdrx;  // C_BASE, C_TEXT
+    unsigned const n_man64 = sec_manifest.empty() ? 0u : 1u;  // UPX security manifest note
+    unsigned       phnum_o = 2 + n_phdrx + n_man64;  // C_BASE, C_TEXT, phdrx, manifest
     set_te16(&h2->ehdr.e_phnum, phnum_o);
     o_binfo =  sizeof(Elf64_Ehdr) + sizeof(Elf64_Phdr)*phnum_o + sizeof(l_info) + sizeof(p_info);
     set_te64(&h2->phdr[C_TEXT].p_filesz, sizeof(*h2));  // + identsize;
@@ -4331,12 +4365,27 @@ PackLinuxElf64::generateElfHdr(
     u64_t const zero_pad = 0;
     unsigned uva0 = get_te64(&h2->phdr[C_TEXT].p_vaddr);
     unsigned off_o = 0;
+    unsigned const n_extra64 = n_phdrx + n_man64;
     for (unsigned phase = 0; phase < 2; ++phase) { // 0: Phdrs;  1: bodies
         off_o = sizeof(Elf64_Ehdr) + phnum_o * sizeof(Elf64_Phdr);
-        for (unsigned j = 0; j < n_phdrx; ++j) {
-            Elf64_Phdr phtmp = *phdrx[j];
+        for (unsigned j = 0; j < n_extra64; ++j) {
+            bool const is_man = (j >= n_phdrx);
+            Elf64_Phdr phtmp;
+            u64_t off_i = 0;
+            const byte *man_body = nullptr;
+            if (!is_man) {
+                phtmp = *phdrx[j];
+                off_i = get_te64(&phtmp.p_offset);
+            }
+            else { // synthetic UPX GNU-security manifest PT_NOTE
+                memset(&phtmp, 0, sizeof(phtmp));
+                set_te32(&phtmp.p_type, PT_NOTE64);
+                set_te32(&phtmp.p_flags, Elf64_Phdr::PF_R);
+                set_te64(&phtmp.p_align, 4);
+                set_te64(&phtmp.p_filesz, (u64_t) sec_manifest.size());
+                man_body = (const byte *) sec_manifest.data();
+            }
             phtmp.p_vaddr = phtmp.p_paddr = 0;
-            u64_t const off_i = get_te64(&phtmp.p_offset);
             u64_t const align = get_te64(&phtmp.p_align);
             u64_t const filesz = get_te64(&phtmp.p_filesz);
             unsigned pad = 0;
@@ -4352,7 +4401,24 @@ PackLinuxElf64::generateElfHdr(
             }
             if (1==phase) {
                 if (pad) fo->write(&zero_pad, pad);
-                if (filesz) fo->write(&file_image[off_i], filesz);  // body
+                if (filesz) {
+                    if (is_man)
+                        fo->write(man_body, (size_t) filesz);  // manifest note body
+                    else {
+                        const byte *body = &file_image[off_i];  // body
+                        std::string patched;
+                        if (sec_strip_cpu_notes
+                        &&  PT_NOTE64 == get_te32(&phtmp.p_type)) {
+                            // Accepted degradation: do not propagate live-looking
+                            // CET/BTI/PAC feature declarations in copied notes.
+                            patched = upx::elfsec::neutralize_cpu_mitigation_notes(
+                                body, (size_t) filesz,
+                                (bele == &N_BELE_RTP::be_policy));
+                            body = (const byte *) patched.data();
+                        }
+                        fo->write(body, (size_t) filesz);
+                    }
+                }
             }
             off_o += filesz;
         }
@@ -4548,6 +4614,8 @@ void PackLinuxElf32::pack1(OutputFile * /*fo*/, Filter &ft)
     }
     page_size =  1u  <<lg2_page;
     page_mask = ~0ull<<lg2_page;
+
+    checkGnuSecurityOnPack();  // GNU security attribute decision gate
 
     progid = 0;  // getRandomId();  not useful, so do not clutter
     sz_elf_hdrs = sizeof(ehdri) + sz_phdrs;
@@ -5413,6 +5481,8 @@ void PackLinuxElf64::pack1(OutputFile * /*fo*/, Filter &ft)
     }
     page_size =  1u  <<lg2_page;
     page_mask = ~0ull<<lg2_page;
+
+    checkGnuSecurityOnPack();  // GNU security attribute decision gate
 
     progid = 0;  // getRandomId();  not useful, so do not clutter
     sz_elf_hdrs = sizeof(ehdri) + sz_phdrs;
@@ -8179,6 +8249,9 @@ void PackLinuxElf64::unpack(OutputFile *fo)
     // finally test the checksums
     if (ph.c_adler != c_adler || ph.u_adler != u_adler)
         throwChecksumError();
+
+    // Consistent security commitment for the restored original attributes.
+    printGnuSecurityReport(0);
 }
 
 
@@ -9444,11 +9517,220 @@ void PackLinuxElf32::unpack(OutputFile *fo)
     // finally test the checksums
     if (ph.c_adler != c_adler || ph.u_adler != u_adler)
         throwChecksumError();
+
+    // Consistent security commitment for the restored original attributes.
+    printGnuSecurityReport(0);
 }
 
 void PackLinuxElf::unpack(OutputFile * /*fo*/)
 {
     throwCantUnpack("internal error");
+}
+
+/*************************************************************************
+// GNU security attributes
+//
+// Single vocabulary for the three user-visible surfaces:
+//   * pack decision  -> checkGnuSecurityOnPack() gate + acceptance notice
+//   * list/fileinfo   -> list()/fileInfo() -> printGnuSecurityReport()
+//   * unpack restore  -> end of PackLinuxElf{32,64}::unpack() report
+//
+// The original declaration is parsed from the input image (pack) or recovered
+// from the packed image's copied GNU property notes plus the decompressed
+// original Ehdr+Phdrs block (list/fileinfo/unpack).  The "stub effective"
+// view is parsed from the packed outer ELF itself: PT_GNU_STACK is propagated
+// verbatim, while PT_GNU_RELRO and PT_GNU_PROPERTY are not emitted for the
+// UPX stub, so CET/BTI/PAC declarations must not be mistaken for live
+// protections.
+**************************************************************************/
+
+void PackLinuxElf::readOriginalHeaderExtent(MemBuffer &hdrbuf)
+{
+    hdrbuf.dealloc();
+    try {
+        // Layout produced by PackLinuxElf::generateElfHdr() and
+        // PackUnix::pack():
+        //   [ELF Ehdr+Phdrs+phdrx bodies = sz_elf_hdrs][l_info 12][p_info 12]
+        //   [first b_info][compressed original Ehdr+Phdrs] ...
+        // `overlay_offset` equals sz_elf_hdrs + sizeof(l_info), i.e. the
+        // file offset of the p_info block.
+        if (0 == overlay_offset || (off_t) overlay_offset >= file_size)
+            return;
+        fi->seek(overlay_offset, SEEK_SET);
+        p_info pih;
+        fi->readx(&pih, sizeof(pih));
+        b_info bh;
+        memset(&bh, 0, sizeof(bh));
+        unsigned szb = sizeof(bh);
+        if (ph.version <= 11)
+            szb = 2 * sizeof(unsigned);  // ancient 8-byte b_info
+        fi->readx(&bh, szb);
+
+        const unsigned u_len = get_te32(&bh.sz_unc);
+        const unsigned c_len = get_te32(&bh.sz_cpr);
+        // The first extent is exactly the original Ehdr+Phdrs (bounded by
+        // MAX_ELF_HDR_*); refuse anything implausible instead of overrunning.
+        if (0 == u_len || 0 == c_len || c_len > file_size_u ||
+            u_len > (MAX_ELF_HDR_64 + 4096))
+            return;
+
+        MemBuffer in(c_len + OVERHEAD);
+        fi->readx(in, c_len);
+        hdrbuf.alloc(u_len);
+
+        // Use a private PackHeader so that reporting never disturbs the ph
+        // totals that the unpack/list UI rows rely on.
+        PackHeader hh;
+        hh.reset();
+        hh.version = ph.version;
+        hh.format = ph.format;
+        hh.level = ph.level;
+        hh.method = (int) bh.b_method;
+        hh.u_len = u_len;
+        hh.c_len = c_len;
+        ph_decompress(hh, in, hdrbuf, false, nullptr);
+    } catch (...) {
+        hdrbuf.dealloc();
+    }
+}
+
+upx::elfsec::Profile PackLinuxElf::buildSecurityProfileForReport()
+{
+    using namespace upx::elfsec;
+    const byte *img = (const byte *) file_image.getVoidPtr();
+    const size_t img_sz = file_image.getSize();
+
+    // Newer UPX packs carry the recorded original commitment as a private
+    // manifest note; it is the authoritative, cheap source.
+    Profile man;
+    if (parse_manifest_note(img, img_sz, man))
+        return man;
+
+    // Older packed files (or formats without the manifest): the packed outer
+    // image still contains the propagated PT_GNU_STACK and the copied
+    // GNU-property note payloads (inside PT_NOTE).
+    Profile orig = parse(img, img_sz);
+    // The decompressed first extent is the authoritative original Ehdr+Phdrs
+    // (PT_GNU_RELRO, PT_DYNAMIC/BIND_NOW, PT_GNU_STACK, PT_GNU_PROPERTY).
+    MemBuffer hdr;
+    readOriginalHeaderExtent(hdr);
+    if (hdr.getSize() > 0) {
+        Profile hp = parse((const byte *) hdr.getVoidPtr(), hdr.getSize());
+        merge_header_profile(orig, hp);
+    }
+    return orig;
+}
+
+void PackLinuxElf::printGnuSecurityReport(int detail)
+{
+    try {
+        using namespace upx::elfsec;
+        const Profile orig = buildSecurityProfileForReport();
+        const Profile outer =
+            parse((const byte *) file_image.getVoidPtr(), file_image.getSize());
+        if (!orig.valid && !outer.valid)
+            return;
+
+        const bool packed_file =
+            (opt->cmd == CMD_LIST || opt->cmd == CMD_DECOMPRESS || opt->cmd == CMD_TEST) ||
+            (opt->cmd == CMD_FILEINFO && ph.c_len != 0);
+
+        // For --fileinfo on a not-yet-packed original there is no outer UPX
+        // ELF yet; show the planned stub view (only PT_GNU_STACK propagates).
+        Profile stub_view = outer;
+        if (!packed_file) {
+            stub_view = Profile();
+            stub_view.valid = orig.valid;
+            stub_view.cls = orig.cls;
+            stub_view.data = orig.data;
+            stub_view.machine = orig.machine;
+            stub_view.has_gnu_stack = orig.has_gnu_stack;
+            stub_view.stack_flags = orig.stack_flags;
+            stub_view.bits = derive_bits(stub_view);
+        }
+
+        if (detail >= 1) {
+            // A packed file that carries degraded CPU mitigations could only
+            // have been produced after the explicit acceptance gate.
+            const bool accepted = opt->o_unix.allow_security_degradation || packed_file;
+            const std::string report =
+                format_detailed_report(orig, stub_view, packed_file, accepted);
+            con_fprintf(stdout, "%s", report.c_str());
+        } else {
+            const std::string line = format_list_line(orig, stub_view);
+            con_fprintf(stdout, "%s\n", line.c_str());
+        }
+        fflush(stdout);
+    } catch (...) {
+        // Security reporting is best-effort and must never break the
+        // pack/list/unpack operation itself.
+    }
+}
+
+void PackLinuxElf::checkGnuSecurityOnPack()
+{
+    if (opt->cmd != CMD_COMPRESS && opt->cmd != CMD_NONE)
+        return;
+    using namespace upx::elfsec;
+    const Profile orig = parse((const byte *) file_image.getVoidPtr(), file_image.getSize());
+    if (!orig.valid)
+        return;
+
+    // Record the original commitment in a private manifest note embedded in
+    // the packed ELF so that list/fileinfo/unpack report the same attributes
+    // without re-decompressing the original headers.
+    sec_manifest = build_manifest_note(orig);
+
+    const unsigned degraded = degraded_by_stub(orig.bits);
+    if (0 == degraded) {
+        if (opt->info_mode > 0)
+            info("GNU security attributes: %s", format_original(orig).c_str());
+        return;
+    }
+
+    const bool accepted = opt->o_unix.allow_security_degradation || (opt->force > 0);
+    if (!accepted) {
+        const std::string toks = format_bits(degraded, ",");
+        throwCantPack(
+            "GNU security degradation: input declares CPU mitigation(s) %s via "
+            "PT_GNU_PROPERTY, but the UPX decompression stub does not implement them "
+            "and the packed ELF emits no PT_GNU_PROPERTY; packing would silently lose "
+            "these protections. Refusing. Explicitly accept with "
+            "\"--allow-security-degradation\" (aliases "
+            "\"--accept-security-degradation\", \"--allow-degraded-security\"; "
+            "or use -f/--force); 'upx -d' restores the original attributes unchanged.",
+            toks.c_str());    }
+
+    // Explicit choice recorded: the packed outer ELF must not keep broadcasting
+    // CPU mitigations the stub cannot provide (the original commitment is
+    // preserved in sec_manifest and restored by 'upx -d').
+    sec_strip_cpu_notes = true;
+
+    // Explicit choice recorded: print the honest original-vs-stub assessment.
+    Profile planned = orig;
+    planned.has_gnu_relro = false;
+    planned.has_gnu_property_phdr = false;
+    planned.x86_cet = 0;
+    planned.arm_feat = 0;
+    planned.has_other_prop = false;
+    planned.bits = derive_bits(planned);
+    printWarn(fi->getName(), "GNU security attribute degradation accepted by user");
+    const std::string report =
+        format_detailed_report(orig, planned, /*is_packed=*/false, /*accepted=*/true);
+    con_fprintf(stderr, "%s", report.c_str());
+    fflush(stderr);
+}
+
+void PackLinuxElf::list()
+{
+    Packer::list();  // standard one-line table row via UiPacker::uiList()
+    printGnuSecurityReport(0);
+}
+
+void PackLinuxElf::fileInfo()
+{
+    Packer::fileInfo();  // default format-specific info (empty for ELF)
+    printGnuSecurityReport(1);
 }
 
 // NOLINTEND(clang-analyzer-deadcode.DeadStores)

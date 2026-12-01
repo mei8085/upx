@@ -31,6 +31,8 @@
 
 #pragma once
 
+#include "elf_security.h"
+
 typedef upx_uint32_t u32_t;  // easier to type; more narrow
 typedef upx_uint64_t u64_t;  // easier to type; more narrow
 
@@ -72,6 +74,14 @@ protected:
     virtual void unpack(OutputFile *fo) override;
     unsigned old_data_off, old_data_len;  // un_shlib
 
+    // GNU security attributes (PT_GNU_STACK / PT_GNU_RELRO / PT_GNU_PROPERTY)
+    void checkGnuSecurityOnPack();          // pack decision gate + notice
+    void printGnuSecurityReport(int detail); // list (-l) / fileinfo / unpack
+    void readOriginalHeaderExtent(MemBuffer &out); // decompress first Ehdr+Phdrs block
+    upx::elfsec::Profile buildSecurityProfileForReport();
+    virtual void list() override;
+    virtual void fileInfo() override;
+
     virtual upx_uint64_t elf_unsigned_dynamic(unsigned) const = 0;
     static unsigned elf_hash(char const *) /*const*/;
     static unsigned gnu_hash(char const *) /*const*/;
@@ -83,6 +93,8 @@ protected:
     unsigned e_shnum;
     unsigned e_shstrndx;
     MemBuffer file_image;   // if ET_DYN investigation
+    std::string sec_manifest; // UPX-private GNU security manifest note (PT_NOTE body)
+    bool sec_strip_cpu_notes = false; // accepted degradation: clear CPU feature note words
     MemBuffer lowmem;  // at least including PT_LOAD[0]
     MemBuffer mb_shdr;      // Shdr might not be near Phdr
     MemBuffer mb_dt_offsets;  // file offset of various DT_ tables

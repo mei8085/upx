@@ -473,6 +473,17 @@ if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/self_pack_test.cmake")
         upx_self_pack_test()
     endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT UPX_CONFIG_DISABLE_SELF_PACK_TEST)
+        find_program(GNU_SECURITY_READELF readelf)
+        if(CMAKE_C_COMPILER AND GNU_SECURITY_READELF)
+            add_test(
+                NAME upx-gnu-security-attributes
+                COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/misc/testsuite/gnu_security_test.sh"
+                        "$<TARGET_FILE:upx>" "${CMAKE_C_COMPILER}" "${GNU_SECURITY_READELF}"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/XTesting/$<CONFIG>")
+            set_tests_properties(upx-gnu-security-attributes PROPERTIES COST 30)
+        endif()
+    endif()
     if(WIN32 AND NOT UPX_CONFIG_DISABLE_SELF_PACK_TEST)
         add_library(upx-test-pe-exact-dll SHARED
                     misc/testsuite/pe_exact_dll.c)

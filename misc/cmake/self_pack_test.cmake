@@ -18,7 +18,11 @@ if(DEFINED CMAKE_CROSSCOMPILING_EMULATOR)
 endif()
 set(exe "${CMAKE_EXECUTABLE_SUFFIX}")
 set(upx_self_exe "$<TARGET_FILE:upx>")
-set(fo "--force-overwrite")
+# The UPX executable built by the host toolchain may itself declare GNU CET
+# (IBT/SHSTK); the decompression stub does not implement CET, so the security
+# gate requires explicit acceptance for these self-pack tests.  Keep this as a
+# CMake list so each flag becomes a separate argv element in add_test().
+set(fo "--force-overwrite" "--allow-security-degradation")
 
 #
 # basic tests

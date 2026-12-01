@@ -369,6 +369,11 @@ void show_help(int verbose) {
         con_fprintf(f,
                     "  --preserve-build-id     copy .gnu.note.build-id to compressed output\n"
                     "  --catch-sigsegv         debug errors in hardware or de-compressor\n"
+                    "  --security-report       show GNU security attributes (NX/RELRO/CET/BTI)\n"
+                    "  --allow-security-degradation\n"
+                    "                          pack even if CET/BTI/PAC mitigations are not\n"
+                    "                          supported by the decompression stub (explicit\n"
+                    "                          acceptance of the protection degradation)\n"
                     "\n");
         fg = con_fg(f, FG_YELLOW);
         con_fprintf(f, "Options for ps1/exe:\n");
