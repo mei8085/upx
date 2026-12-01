@@ -206,5 +206,63 @@ if [[ $UPX_CONFIG_DISABLE_EXHAUSTIVE_TESTS != ON ]]; then
     done
 fi
 
+#***********************************************************************
+# ELF shared-library integration tests (see misc/cmake/elf_shlib_test.cmake).
+# Set upx_elf_shlib_fixture to a file name template containing @TAG@,
+# and upx_elf_shlib_loader to the loader executable.
+#***********************************************************************
+if [[ -n $upx_elf_shlib_fixture && -n $upx_elf_shlib_loader ]]; then
+    shlib_wd=upx-test-elf-shlib
+    mkdir -p "$shlib_wd"
+    for spec in "both:1:1" "init-only:1:0"; do
+        shlib_tag=${spec%%:*}; shlib_rest=${spec#*:}
+        shlib_legacy=${shlib_rest%%:*}; shlib_ctor=${shlib_rest#*:}
+        shlib_lib=${upx_elf_shlib_fixture//@TAG@/$shlib_tag}
+        shlib_packed=$shlib_wd/$shlib_tag-packed.so
+        shlib_unpacked=$shlib_wd/$shlib_tag-unpacked.so
+        if [[ $UPX_CONFIG_DISABLE_RUN_UNPACKED_TEST != ON ]]; then
+            "${emu[@]}" "$upx_elf_shlib_loader" "$shlib_lib" "$shlib_legacy" "$shlib_ctor"
+        fi
+        "${run_upx[@]}" -3 "$shlib_lib" ${fo} -o "$shlib_packed"
+        "${run_upx[@]}" -t "$shlib_packed"
+        "${run_upx[@]}" -l "$shlib_packed"
+        "${run_upx[@]}" --fileinfo "$shlib_packed"
+        "${run_upx[@]}" -d "$shlib_packed" ${fo} -o "$shlib_unpacked"
+        cmp -s "$shlib_lib" "$shlib_unpacked"
+        if [[ $UPX_CONFIG_DISABLE_RUN_PACKED_TEST != ON ]]; then
+            "${emu[@]}" "$upx_elf_shlib_loader" "$shlib_packed" "$shlib_legacy" "$shlib_ctor"
+        fi
+        if [[ $UPX_CONFIG_DISABLE_RUN_UNPACKED_TEST != ON ]]; then
+            "${emu[@]}" "$upx_elf_shlib_loader" "$shlib_unpacked" "$shlib_legacy" "$shlib_ctor"
+        fi
+        # Same contract with a different compression method.
+        shlib_packed_lzma=$shlib_wd/$shlib_tag-lzma-packed.so
+        shlib_unpacked_lzma=$shlib_wd/$shlib_tag-lzma-unpacked.so
+        "${run_upx[@]}" -1 --lzma "$shlib_lib" ${fo} -o "$shlib_packed_lzma"
+        "${run_upx[@]}" -d "$shlib_packed_lzma" ${fo} -o "$shlib_unpacked_lzma"
+        cmp -s "$shlib_lib" "$shlib_unpacked_lzma"
+        if [[ $UPX_CONFIG_DISABLE_RUN_PACKED_TEST != ON ]]; then
+            "${emu[@]}" "$upx_elf_shlib_loader" "$shlib_packed_lzma" "$shlib_legacy" "$shlib_ctor"
+        fi
+        if [[ $UPX_CONFIG_DISABLE_RUN_UNPACKED_TEST != ON ]]; then
+            "${emu[@]}" "$upx_elf_shlib_loader" "$shlib_unpacked_lzma" "$shlib_legacy" "$shlib_ctor"
+        fi
+    done
+    # A shared library without any initialization entry point must be rejected
+    # (with and without --force) and must not produce an output file.
+    shlib_noinit=${upx_elf_shlib_fixture//@TAG@/no-init}
+    for shlib_force in "" "--force"; do
+        shlib_reject=$shlib_wd/no-init-rejected.so
+        rm -f "$shlib_reject"
+        shlib_output=$("${run_upx[@]}" $shlib_force ${fo} -o "$shlib_reject" "$shlib_noinit" 2>&1 || true)
+        if ! grep -q "need DT_INIT" <<< "$shlib_output"; then
+            echo "UPX did not reject the no-init shared library (force='$shlib_force')"; exit 1
+        fi
+        if [[ -e $shlib_reject ]]; then
+            echo "UPX created output for a rejected input (force='$shlib_force')"; exit 1
+        fi
+    done
+fi
+
 echo "run_upx='${run_upx[*]}'"
 echo "All done."

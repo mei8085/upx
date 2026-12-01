@@ -62,6 +62,7 @@ endif()
 # IMPORTANT NOTE: self-pack test can only work if the host executable format is supported by UPX!
 option(UPX_CONFIG_DISABLE_SELF_PACK_TEST   "Do not test packing UPX with itself." OFF)
 option(UPX_CONFIG_DISABLE_EXHAUSTIVE_TESTS "Do not run exhaustive tests."         OFF)
+option(UPX_CONFIG_DISABLE_ELF_SHLIB_TEST  "Do not run ELF shared-library integration tests." OFF)
 
 #***********************************************************************
 # init
@@ -507,6 +508,59 @@ if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         endforeach()
         include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/pe_exact_test.cmake")
         upx_pe_exact_test()
+    endif()
+    if(NOT UPX_CONFIG_DISABLE_SHARED_LIBS)
+        include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/elf_shlib_test.cmake")
+        upx_elf_shlib_supported(upx_elf_shlib_available)
+        if(upx_elf_shlib_available)
+            # Shared-library fixtures and their dynamic loader.  The fixture is
+            # built in three initialization layouts; see misc/testsuite/elf_shlib_fixture.c.
+            # NOTE: LINK_FLAGS is used instead of target_link_options() to support CMake < 3.13.
+            add_library(upx-test-elf-shlib-both SHARED
+                        misc/testsuite/elf_shlib_fixture.c)
+            target_compile_definitions(upx-test-elf-shlib-both PRIVATE
+                                       UPX_TEST_ELF_SHLIB_LEGACY_INIT)
+            set_property(TARGET upx-test-elf-shlib-both APPEND_STRING PROPERTY LINK_FLAGS
+                         " -Wl,-init,upx_test_elf_shlib_legacy_init")
+            add_library(upx-test-elf-shlib-init-only SHARED
+                        misc/testsuite/elf_shlib_fixture.c)
+            target_compile_definitions(upx-test-elf-shlib-init-only PRIVATE
+                                       UPX_TEST_ELF_SHLIB_LEGACY_INIT
+                                       UPX_TEST_ELF_SHLIB_NO_INIT)
+            set_property(TARGET upx-test-elf-shlib-init-only APPEND_STRING PROPERTY LINK_FLAGS
+                         " -nostartfiles -Wl,-init,upx_test_elf_shlib_legacy_init")
+            add_library(upx-test-elf-shlib-no-init SHARED
+                        misc/testsuite/elf_shlib_fixture.c)
+            target_compile_definitions(upx-test-elf-shlib-no-init PRIVATE
+                                       UPX_TEST_ELF_SHLIB_NO_INIT)
+            set_property(TARGET upx-test-elf-shlib-no-init APPEND_STRING PROPERTY LINK_FLAGS
+                         " -nostartfiles")
+            add_executable(upx-test-elf-shlib-loader
+                           misc/testsuite/elf_shlib_loader.c)
+            target_link_libraries(upx-test-elf-shlib-loader PRIVATE ${CMAKE_DL_LIBS})
+            set(upx_elf_shlib_targets
+                upx-test-elf-shlib-both upx-test-elf-shlib-init-only
+                upx-test-elf-shlib-no-init upx-test-elf-shlib-loader)
+            if(NOT UPX_CONFIG_DISABLE_C_STANDARD)
+                foreach(test_target IN LISTS upx_elf_shlib_targets)
+                    set_property(TARGET ${test_target} PROPERTY C_STANDARD 11)
+                endforeach()
+            endif()
+            foreach(test_target IN LISTS upx_elf_shlib_targets)
+                if(MSVC_FRONTEND)
+                    target_compile_options(${test_target} PRIVATE ${warn_WN} ${warn_WX})
+                elseif(GNU_FRONTEND)
+                    target_compile_options(${test_target} PRIVATE ${warn_Wall} ${warn_Werror})
+                endif()
+            endforeach()
+            # Some toolchains cannot link a shared library without the C runtime
+            # start files; UPX_CONFIG_DISABLE_ELF_SHLIB_TEST allows skipping then.
+            if(NOT UPX_CONFIG_DISABLE_ELF_SHLIB_TEST)
+                upx_elf_shlib_test()
+            endif()
+        else()
+            message(STATUS "ELF shared-library tests: not supported on this platform")
+        endif()
     endif()
 else()
     message(STATUS "CMAKE_CROSSCOMPILING = ON")
