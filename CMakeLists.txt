@@ -473,6 +473,8 @@ if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/self_pack_test.cmake")
         upx_self_pack_test()
     endif()
+    # ELF loading-layout round-trip integration suite (tests/elf_roundtrip/).
+    include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/elf_roundtrip_test.cmake")
     if(WIN32 AND NOT UPX_CONFIG_DISABLE_SELF_PACK_TEST)
         add_library(upx-test-pe-exact-dll SHARED
                     misc/testsuite/pe_exact_dll.c)

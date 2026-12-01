@@ -1,0 +1,4 @@
+# Generated artifacts (fixture binaries, case work dirs, logs).
+/work/
+__pycache__/
+*.pyc
