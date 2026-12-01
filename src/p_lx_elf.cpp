@@ -73,6 +73,22 @@ static unsigned const EF_ARM_EABI_VER5 = 0x05000000;
 /*offset 20*/   '.','s','h','s','t','r','t','a','b','\0'
 };
 
+// Section header string table for --preserve-go-buildinfo.
+/*static*/ const unsigned char PackLinuxElf::go_shstrtab[] = {  \
+/*start*/       '\0',
+/*offset  1*/   '.','g','o','.','b','u','i','l','d','i','n','f','o','\0',
+/*offset 15*/   '.','s','h','s','t','r','t','a','b','\0'
+};
+
+// Combined string table when both --preserve-build-id and
+// --preserve-go-buildinfo are requested.
+/*static*/ const unsigned char PackLinuxElf::go_bid_shstrtab[] = {  \
+/*start*/       '\0',
+/*offset  1*/   '.','g','o','.','b','u','i','l','d','i','n','f','o','\0',
+/*offset 15*/   '.','n','o','t','e','.','g','n','u','.','b','u','i','l','d','-','i','d','\0',
+/*offset 34*/   '.','s','h','s','t','r','t','a','b','\0'
+};
+
 static unsigned
 up4(unsigned x)
 {
@@ -143,6 +159,154 @@ static void alloc_file_image(MemBuffer &mb, off_t size)
         mb.alloc(size);
     } else {
         assert((u32_t)size <= mb.getSize());
+    }
+}
+
+// Go build info, as emitted by the Go linker since Go 1.18.
+// The blob starts with a 14-byte magic and a 32-byte header; when the
+// version bit (0x2) of the flags byte at offset 15 is set, the header is
+// immediately followed by two varint-prefixed inline strings (Go version,
+// then module info).  See Go src/debug/buildinfo/buildinfo.go and
+// src/cmd/link/internal/ld/buildinfo.go.
+static unsigned char const go_buildinfo_magic[14] =
+    { 0xff, ' ', 'G', 'o', ' ', 'b', 'u', 'i', 'l', 'd', 'i', 'n', 'f', ':' };
+// cmd/go/internal/modload infoStart / infoEnd: 16-byte sentinels framing
+// the module info string.  Their values are fixed by the Go toolchain.
+static unsigned char const go_modinfo_start[16] =
+    { 0x30,0x77,0xaf,0x0c,0x92,0x74,0x08,0x02,
+      0x41,0xe1,0xc1,0x07,0xe6,0xd6,0x18,0xe6 };
+static unsigned char const go_modinfo_end[16] =
+    { 0xf9,0x32,0x43,0x31,0x86,0x18,0x20,0x72,
+      0x00,0x82,0x42,0x10,0x41,0x16,0xd8,0xf2 };
+enum : unsigned {
+    GO_BUILDINFO_MAGIC_SIZE = 14,
+    GO_BUILDINFO_HEADER_SIZE = 32,
+    GO_BUILDINFO_ALIGN = 16,
+    GO_BUILDINFO_FLAGS_INL = 0x2,  // inline string format (Go 1.18 and later)
+    GO_BUILDINFO_MAX_VERS = 64,    // larger than any realistic "go1.x.y" string
+    GO_BUILDINFO_MAX_MODINFO = 256u * 1024u * 1024u,
+};
+
+// Decode one canonical unsigned base-128 varint at data[0..n).  Return the
+// number of bytes consumed, or 0 on error (truncated, overflow, or a
+// non-minimal trailing byte).
+static unsigned go_uvarint_len(upx_byte const *data, unsigned n, upx_uint64_t *value)
+{
+    upx_uint64_t v = 0;
+    for (unsigned j = 0; j < n && j < 10; ++j) {
+        unsigned char const b = data[j];
+        if (j == 9 && (b & 0x80)) {  // value would overflow 64 bits
+            return 0;
+        }
+        v |= upx_uint64_t(b & 0x7f) << (7 * j);
+        if (!(b & 0x80)) {
+            if (j == 9 && b > 1) {  // non-minimal encoding of a 64-bit value
+                return 0;
+            }
+            *value = v;
+            return j + 1;
+        }
+    }
+    return 0;
+}
+
+// Validate a Go build info blob located at buf[0..buf_size) and return the
+// total blob size (header plus both inline strings), or 0 if the blob does
+// not use the supported Go 1.18+ inline format or fails the same checks a
+// Go tool applies (so a coincidental magic inside compressed data is
+// rejected).  No data is synthesized: only genuine linker-emitted blobs pass.
+static unsigned go_buildinfo_blob_size(upx_byte const *buf, unsigned buf_size)
+{
+    if (buf_size < GO_BUILDINFO_HEADER_SIZE
+    ||  0 != memcmp(buf, go_buildinfo_magic, GO_BUILDINFO_MAGIC_SIZE)) {
+        return 0;
+    }
+    // Only the inline string format can be relocated without pointer fixups.
+    if (!(buf[15] & GO_BUILDINFO_FLAGS_INL)) {
+        return 0;  // pre-Go-1.18 pointer format: leave untouched
+    }
+    unsigned pos = GO_BUILDINFO_HEADER_SIZE;
+
+    // First inline string: the Go toolchain version, e.g. "go1.24.13".
+    upx_uint64_t vers_len = 0;
+    unsigned n = go_uvarint_len(buf + pos, buf_size - pos, &vers_len);
+    if (!n || vers_len == 0 || vers_len > GO_BUILDINFO_MAX_VERS
+    ||  vers_len > buf_size - pos - n) {
+        return 0;
+    }
+    pos += n;
+    upx_byte const *const vers = buf + pos;
+    // Every real Go version string begins with "go" and is plain ASCII.
+    if (vers_len < 2 || vers[0] != 'g' || vers[1] != 'o') {
+        return 0;
+    }
+    for (unsigned j = 0; j < vers_len; ++j) {
+        unsigned char const c = vers[j];
+        if (c < 0x20 || c >= 0x7f) {
+            return 0;
+        }
+    }
+    pos += unsigned(vers_len);
+
+    // Second inline string: module info.  Go itself accepts three shapes:
+    //   * empty;
+    //   * shorter than 33 bytes: treated as "no module info" (a stripped
+    //     binary keeps only a truncated infoStart prefix);
+    //   * otherwise it must be framed by the fixed infoStart/infoEnd
+    //     sentinels (see debug/buildinfo readRawBuildInfo).  A coincidental
+    //     magic inside compressed data fails at least the start check.
+    upx_uint64_t mod_len = 0;
+    n = go_uvarint_len(buf + pos, buf_size - pos, &mod_len);
+    if (!n || mod_len > GO_BUILDINFO_MAX_MODINFO
+    ||  mod_len > buf_size - pos - n) {
+        return 0;
+    }
+    pos += n;
+    if (mod_len >= 33) {
+        if (0 != memcmp(buf + pos, go_modinfo_start, sizeof(go_modinfo_start))
+        ||  0 != memcmp(buf + pos + mod_len - sizeof(go_modinfo_end),
+                        go_modinfo_end, sizeof(go_modinfo_end))) {
+            return 0;
+        }
+    }
+    else if (mod_len != 0) {
+        // A truncated blob must still begin with the infoStart prefix.
+        if (0 != memcmp(buf + pos, go_modinfo_start, unsigned(mod_len))) {
+            return 0;
+        }
+    }
+    return pos + unsigned(mod_len);
+}
+
+// Search [base, base+size) for a 16-byte aligned build info magic and
+// return the offset of a valid blob, or 0 if none is found.
+static unsigned go_buildinfo_find(upx_byte const *base, unsigned size)
+{
+    if (size < GO_BUILDINFO_HEADER_SIZE) {
+        return 0;
+    }
+    unsigned pos = 0;
+    for (;;) {
+        upx_byte const *hit = (upx_byte const *)memchr(
+            base + pos, go_buildinfo_magic[0], size - pos);
+        if (!hit) {
+            return 0;
+        }
+        unsigned off = unsigned(hit - base);
+        if (off % GO_BUILDINFO_ALIGN) {  // Go requires 16-byte alignment
+            pos = (off + GO_BUILDINFO_ALIGN) & ~(GO_BUILDINFO_ALIGN - 1);
+            if (pos >= size) {
+                return 0;
+            }
+            continue;
+        }
+        if (go_buildinfo_blob_size(base + off, size - off)) {
+            return off;
+        }
+        pos = off + GO_BUILDINFO_ALIGN;
+        if (pos >= size) {
+            return 0;
+        }
     }
 }
 
@@ -251,6 +415,7 @@ PackLinuxElf::PackLinuxElf(InputFile *f)
     user_init_va(0), user_init_off(0),
     e_machine(0), ei_class(0), ei_data(0), ei_osabi(0), osabi_note(nullptr),
     shstrtab(nullptr),
+    go_buildinfo_size(0),
     o_elf_shnum(0)
 {
     memset(dt_table, 0, sizeof(dt_table));
@@ -4607,6 +4772,87 @@ void PackLinuxElf32::pack1(OutputFile * /*fo*/, Filter &ft)
             set_te32(&shdrout.shdr[2].sh_size, 29); //size of our static shstrtab
         }
     }
+
+    if (opt->o_unix.preserve_go_buildinfo) {
+        find_go_buildinfo_32();
+    }
+}
+
+// 32-bit counterpart of PackLinuxElf64::find_go_buildinfo_64().
+void PackLinuxElf32::find_go_buildinfo_32()
+{
+    if (!file_image || !file_size) {
+        return;  // defensive
+    }
+    upx_byte const *const img = (upx_byte const *)file_image;
+    unsigned off = 0;
+    unsigned span = 0;
+
+    // 1) A .go.buildinfo section, if section headers are available.
+    e_shnum = get_te16(&ehdri.e_shnum);
+    e_shstrndx = get_te16(&ehdri.e_shstrndx);
+    e_shoff = get_te32(&ehdri.e_shoff);
+    if (e_shnum && e_shoff && e_shstrndx < e_shnum
+    &&  upx_uint64_t(file_size) >= upx_uint64_t(e_shoff)
+        + upx_uint64_t(e_shnum) * sizeof(Elf32_Shdr)) {
+        MemBuffer mb;
+        mb.alloc(upx_uint64_t(e_shnum) * sizeof(Elf32_Shdr));
+        Elf32_Shdr *sh = (Elf32_Shdr *)mb.getVoidPtr();
+        memcpy(sh, img + e_shoff, upx_uint64_t(e_shnum) * sizeof(Elf32_Shdr));
+        Elf32_Shdr const *str = &sh[e_shstrndx];
+        upx_uint32_t const str_off = get_te32(&str->sh_offset);
+        upx_uint32_t const str_size = get_te32(&str->sh_size);
+        if (str_size && upx_uint64_t(str_off) + str_size <= upx_uint64_t(file_size)) {
+            char const *names = (char const *)(img + str_off);
+            for (unsigned j = 1; j < e_shnum; ++j) {
+                upx_uint32_t const nm = get_te32(&sh[j].sh_name);
+                if (nm < str_size
+                &&  0 == strcmp(".go.buildinfo", names + nm)) {
+                    upx_uint32_t const s_off = get_te32(&sh[j].sh_offset);
+                    upx_uint32_t const s_size = get_te32(&sh[j].sh_size);
+                    if (s_size && upx_uint64_t(s_off) + s_size <= upx_uint64_t(file_size)) {
+                        off = s_off;
+                        span = s_size;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    // 2) Fallback: scan the first writable, non-executable PT_LOAD.
+    if (!span) {
+        for (unsigned j = 0; j < e_phnum; ++j) {
+            Elf32_Phdr const *p = &phdri[j];
+            if (PT_LOAD != get_te32(&p->p_type)
+            ||  (get_te32(&p->p_flags) & (Elf32_Phdr::PF_X | Elf32_Phdr::PF_W))
+                != Elf32_Phdr::PF_W) {
+                continue;
+            }
+            upx_uint32_t const p_off = get_te32(&p->p_offset);
+            upx_uint32_t const p_filesz = get_te32(&p->p_filesz);
+            if (!p_filesz || upx_uint64_t(p_off) + p_filesz > upx_uint64_t(file_size)) {
+                break;
+            }
+            unsigned const rel = go_buildinfo_find(img + p_off, p_filesz);
+            if (rel) {
+                off = p_off + rel;
+                span = p_filesz - rel;
+            }
+            break;
+        }
+    }
+    if (!span) {
+        return;  // not a Go executable, or no recognizable build info
+    }
+
+    unsigned const blob_size = go_buildinfo_blob_size(img + off, span);
+    if (!blob_size) {
+        return;  // unsupported (e.g. pre-1.18 pointer format) or corrupt
+    }
+    go_buildinfo_data.alloc(blob_size);
+    memcpy(go_buildinfo_data, img + off, blob_size);
+    go_buildinfo_size = blob_size;
 }
 
 void PackLinuxElf32x86::pack1(OutputFile *fo, Filter &ft)
@@ -5474,6 +5720,91 @@ void PackLinuxElf64::pack1(OutputFile * /*fo*/, Filter &ft)
             set_te64(&shdrout.shdr[2].sh_size, 29); //size of our static shstrtab; UPX_RSIZE_MAX_MEM
         }
     }
+
+    if (opt->o_unix.preserve_go_buildinfo) {
+        find_go_buildinfo_64();
+    }
+}
+
+// Locate the Go build info blob in the input Elf64 file and save a verbatim
+// copy.  The discovery mirrors debug/buildinfo: prefer a .go.buildinfo
+// section, else scan the first writable non-executable PT_LOAD.  Nothing is
+// synthesized; a missing or unsupported blob leaves the output unchanged.
+void PackLinuxElf64::find_go_buildinfo_64()
+{
+    if (!file_image || !file_size) {
+        return;  // defensive
+    }
+    upx_byte const *const img = (upx_byte const *)file_image;
+    unsigned off = 0;
+    unsigned span = 0;
+
+    // 1) A .go.buildinfo section, if section headers are available.
+    e_shnum = get_te16(&ehdri.e_shnum);
+    e_shstrndx = get_te16(&ehdri.e_shstrndx);
+    e_shoff = get_te64(&ehdri.e_shoff);
+    if (e_shnum && e_shoff && e_shstrndx < e_shnum
+    &&  (upx_uint64_t)file_size >= e_shoff
+        + upx_uint64_t(e_shnum) * sizeof(Elf64_Shdr)) {
+        MemBuffer mb;
+        mb.alloc(upx_uint64_t(e_shnum) * sizeof(Elf64_Shdr));
+        Elf64_Shdr *sh = (Elf64_Shdr *)mb.getVoidPtr();
+        memcpy(sh, img + e_shoff, upx_uint64_t(e_shnum) * sizeof(Elf64_Shdr));
+        Elf64_Shdr const *str = &sh[e_shstrndx];
+        upx_uint64_t const str_off = get_te64(&str->sh_offset);
+        upx_uint64_t const str_size = get_te64(&str->sh_size);
+        if (str_size && str_off + str_size <= upx_uint64_t(file_size)) {
+            char const *names = (char const *)(img + str_off);
+            for (unsigned j = 1; j < e_shnum; ++j) {
+                upx_uint64_t const nm = get_te32(&sh[j].sh_name);
+                if (nm < str_size
+                &&  0 == strcmp(".go.buildinfo", names + nm)) {
+                    upx_uint64_t const s_off = get_te64(&sh[j].sh_offset);
+                    upx_uint64_t const s_size = get_te64(&sh[j].sh_size);
+                    if (s_size && s_off + s_size <= upx_uint64_t(file_size)) {
+                        off = unsigned(s_off);
+                        span = unsigned(s_size);  // UPX_RSIZE_MAX_MEM protects us
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    // 2) Fallback: scan the first writable, non-executable PT_LOAD, exactly
+    //    like debug/buildinfo does when no .go.buildinfo section exists.
+    if (!span) {
+        for (unsigned j = 0; j < e_phnum; ++j) {
+            Elf64_Phdr const *p = &phdri[j];
+            if (PT_LOAD != get_te32(&p->p_type)
+            ||  (get_te32(&p->p_flags) & (Elf64_Phdr::PF_X | Elf64_Phdr::PF_W))
+                != Elf64_Phdr::PF_W) {
+                continue;
+            }
+            upx_uint64_t const p_off = get_te64(&p->p_offset);
+            upx_uint64_t const p_filesz = get_te64(&p->p_filesz);
+            if (!p_filesz || p_off + p_filesz > upx_uint64_t(file_size)) {
+                break;
+            }
+            unsigned const rel = go_buildinfo_find(img + p_off, unsigned(p_filesz));
+            if (rel) {
+                off = unsigned(p_off) + rel;
+                span = unsigned(p_filesz) - rel;
+            }
+            break;
+        }
+    }
+    if (!span) {
+        return;  // not a Go executable, or no recognizable build info
+    }
+
+    unsigned const blob_size = go_buildinfo_blob_size(img + off, span);
+    if (!blob_size) {
+        return;  // unsupported (e.g. pre-1.18 pointer format) or corrupt
+    }
+    go_buildinfo_data.alloc(blob_size);
+    memcpy(go_buildinfo_data, img + off, blob_size);
+    go_buildinfo_size = blob_size;
 }
 
 void PackLinuxElf64amd::pack1(OutputFile *fo, Filter &ft)
@@ -6704,6 +7035,102 @@ unsigned PackLinuxElf64::forward_Shdrs(OutputFile *fo, Elf64_Ehdr *const eho)
     return penalty;
 }
 
+// 32-bit counterpart of PackLinuxElf64::emit_go_buildinfo_64().
+void PackLinuxElf32::emit_go_buildinfo_32(OutputFile *fo)
+{
+    if (!fo || !go_buildinfo_size) {
+        return;  // --test / --list use a null OutputFile
+    }
+
+    bool const with_bid = opt->o_unix.preserve_build_id
+                       && buildid_data.getSize() != 0;
+
+    // The magic must be 16-byte aligned within the file-relative segment.
+    upx_uint32_t const cur = fo->st_size();
+    unsigned const pad = (GO_BUILDINFO_ALIGN - (cur & (GO_BUILDINFO_ALIGN - 1)))
+                       & (GO_BUILDINFO_ALIGN - 1);
+    if (pad) {
+        MemBuffer zero(pad);
+        zero.clear();
+        fo->write(zero, pad);
+    }
+    upx_uint32_t const blob_off = fo->st_size();
+    fo->write(go_buildinfo_data, go_buildinfo_size);
+    upx_uint32_t bid_off = 0;
+    if (with_bid) {
+        bid_off = fo->st_size();
+        fo->write(buildid_data, buildid_data.getSize());
+    }
+
+    Elf32_Phdr *const base = &elfout.phdr[C_BASE];
+    upx_uint32_t const blob_end = with_bid
+        ? bid_off + unsigned(buildid_data.getSize())
+        : blob_off + go_buildinfo_size;
+    upx_uint32_t const memsz = get_te32(&base->p_memsz);
+    if (blob_end > memsz) {
+        // Cannot place the data inside the reserved mapping; skip rather than
+        // changing the memory layout of the program.
+        throwCantPack("Go build info does not fit within reserved ELF segment");
+    }
+    upx_uint32_t const blob_vaddr = get_te32(&base->p_vaddr) + blob_off;
+    set_te32(&base->p_offset, 0);
+    set_te32(&base->p_filesz, blob_end);  // keep .p_memsz unchanged
+
+    // Section headers must be 4-byte aligned (Elf32).
+    total_out = fpad4(fo, total_out);
+    upx_uint32_t const shoff = fo->st_size();
+
+    unsigned const n_shdr = with_bid ? 4 : 3;
+    unsigned const shstr_size = with_bid ? sizeof(go_bid_shstrtab)
+                                         : sizeof(go_shstrtab);
+    MemBuffer mb_go_shdr(n_shdr * sizeof(Elf32_Shdr));
+    mb_go_shdr.clear();
+    Elf32_Shdr *sh = (Elf32_Shdr *)mb_go_shdr.getVoidPtr();
+
+    // [1] .go.buildinfo: PROGBITS, ALLOC+WRITE.
+    set_te32(&sh[1].sh_name, 1);
+    set_te32(&sh[1].sh_type, Elf32_Shdr::SHT_PROGBITS);
+    set_te32(&sh[1].sh_flags, Elf32_Shdr::SHF_ALLOC | Elf32_Shdr::SHF_WRITE);
+    set_te32(&sh[1].sh_addr, blob_vaddr);
+    set_te32(&sh[1].sh_offset, blob_off);
+    set_te32(&sh[1].sh_size, go_buildinfo_size);
+    set_te32(&sh[1].sh_addralign, GO_BUILDINFO_ALIGN);
+
+    unsigned shstr_idx;
+    if (with_bid) {
+        // [2] .note.gnu.build-id: NOTE, ALLOC (verbatim note contents).
+        set_te32(&sh[2].sh_name, 15);
+        set_te32(&sh[2].sh_type, Elf32_Shdr::SHT_NOTE);
+        set_te32(&sh[2].sh_flags, Elf32_Shdr::SHF_ALLOC);
+        set_te32(&sh[2].sh_offset, bid_off);
+        set_te32(&sh[2].sh_size, buildid_data.getSize());
+        set_te32(&sh[2].sh_addralign, 4);
+        // [3] .shstrtab
+        shstr_idx = 3;
+        set_te32(&sh[3].sh_name, 34);
+    }
+    else {
+        // [2] .shstrtab
+        shstr_idx = 2;
+        set_te32(&sh[2].sh_name, 15);
+    }
+    set_te32(&sh[shstr_idx].sh_type, Elf32_Shdr::SHT_STRTAB);
+    set_te32(&sh[shstr_idx].sh_offset,
+             shoff + n_shdr * unsigned(sizeof(Elf32_Shdr)));
+    set_te32(&sh[shstr_idx].sh_size, shstr_size);
+    set_te32(&sh[shstr_idx].sh_addralign, 1);
+
+    fo->write(mb_go_shdr, mb_go_shdr.getSize());
+    fo->write(with_bid ? go_bid_shstrtab : go_shstrtab, shstr_size);
+    total_out = unsigned(fo->st_size());
+
+    o_elf_shnum = n_shdr;
+    set_te32(&elfout.ehdr.e_shoff, shoff);
+    set_te16(&elfout.ehdr.e_shentsize, sizeof(Elf32_Shdr));
+    set_te16(&elfout.ehdr.e_shnum, n_shdr);
+    set_te16(&elfout.ehdr.e_shstrndx, shstr_idx);
+}
+
 void PackLinuxElf32::pack4(OutputFile *fo, Filter &ft)
 {
     if (!xct_off) {
@@ -6715,7 +7142,9 @@ void PackLinuxElf32::pack4(OutputFile *fo, Filter &ft)
             : (cprElfHdr4 *)lowmem.getVoidPtr();  // shlib
     unsigned penalty = forward_Shdrs(fo, &eho->ehdr); (void)penalty;
 
-    if (opt->o_unix.preserve_build_id) { // FIXME: co-ordinate with forward_Shdrs
+    if (opt->o_unix.preserve_build_id
+    && !(opt->o_unix.preserve_go_buildinfo && go_buildinfo_size)) {
+        // FIXME: co-ordinate with forward_Shdrs
         // calc e_shoff here and write shdrout, then o_shstrtab
         //NOTE: these are pushed last to ensure nothing is stepped on
         //for the UPX structure.
@@ -6733,6 +7162,10 @@ void PackLinuxElf32::pack4(OutputFile *fo, Filter &ft)
 
         fo->write(o_shstrtab, ssize2); total_out += ssize2;
         fo->write(buildid_data, ssize1); total_out += ssize1;
+    }
+
+    if (opt->o_unix.preserve_go_buildinfo && go_buildinfo_size && !xct_off) {
+        emit_go_buildinfo_32(fo);
     }
 
     // ph.u_len and ph.c_len are leftover from earliest days when there was
@@ -6782,18 +7215,122 @@ void PackLinuxElf32::pack4(OutputFile *fo, Filter &ft)
     }
 }
 
+// Append the verbatim Go build info blob at the end of the compressed
+// Elf64 output, extend the first writable PT_LOAD (C_BASE) so the bytes are
+// mapped, and emit a real .go.buildinfo section header.  Go's
+// debug/buildinfo looks up that section by name and scans only its address
+// range, so it never inspects the compressed payload (which may contain a
+// coincidental build-info magic).  When --preserve-build-id is also active
+// and a build-id note was found, include it in the same section table.
+void PackLinuxElf64::emit_go_buildinfo_64(OutputFile *fo)
+{
+    if (!fo || !go_buildinfo_size) {
+        return;  // --test / --list use a null OutputFile
+    }
+
+    bool const with_bid = opt->o_unix.preserve_build_id
+                       && buildid_data.getSize() != 0;
+
+    // The magic must be 16-byte aligned within the file-relative segment.
+    upx_uint64_t const cur = fo->st_size();
+    unsigned const pad = (GO_BUILDINFO_ALIGN - (cur & (GO_BUILDINFO_ALIGN - 1)))
+                       & (GO_BUILDINFO_ALIGN - 1);
+    if (pad) {
+        MemBuffer zero(pad);
+        zero.clear();
+        fo->write(zero, pad);
+    }
+    upx_uint64_t const blob_off = fo->st_size();
+    fo->write(go_buildinfo_data, go_buildinfo_size);
+    upx_uint64_t bid_off = 0;
+    if (with_bid) {
+        bid_off = fo->st_size();
+        fo->write(buildid_data, buildid_data.getSize());
+    }
+
+    Elf64_Phdr *const base = &elfout.phdr[C_BASE];
+    upx_uint64_t const blob_end = with_bid
+        ? bid_off + buildid_data.getSize()
+        : blob_off + go_buildinfo_size;
+    upx_uint64_t const memsz = get_te64(&base->p_memsz);
+    if (blob_end > memsz) {
+        // Cannot place the data inside the reserved mapping; skip rather than
+        // changing the memory layout of the program.
+        throwCantPack("Go build info does not fit within reserved ELF segment");
+    }
+    upx_uint64_t const blob_vaddr = get_te64(&base->p_vaddr) + blob_off;
+    set_te64(&base->p_offset, 0);
+    set_te64(&base->p_filesz, blob_end);  // keep .p_memsz unchanged
+
+    // Section headers must be 8-byte aligned (Elf64).
+    total_out = unsigned(fpad8(fo, total_out));
+    upx_uint64_t const shoff = fo->st_size();
+
+    unsigned const n_shdr = with_bid ? 4 : 3;
+    unsigned const shstr_size = with_bid ? sizeof(go_bid_shstrtab)
+                                         : sizeof(go_shstrtab);
+    MemBuffer mb_go_shdr(n_shdr * sizeof(Elf64_Shdr));
+    mb_go_shdr.clear();
+    Elf64_Shdr *sh = (Elf64_Shdr *)mb_go_shdr.getVoidPtr();
+
+    // [1] .go.buildinfo: PROGBITS, ALLOC+WRITE, matching the section the Go
+    // linker itself emits (which is writable inside the data segment).
+    set_te32(&sh[1].sh_name, 1);
+    set_te32(&sh[1].sh_type, Elf64_Shdr::SHT_PROGBITS);
+    set_te64(&sh[1].sh_flags, Elf64_Shdr::SHF_ALLOC | Elf64_Shdr::SHF_WRITE);
+    set_te64(&sh[1].sh_addr, blob_vaddr);
+    set_te64(&sh[1].sh_offset, blob_off);
+    set_te64(&sh[1].sh_size, go_buildinfo_size);
+    set_te64(&sh[1].sh_addralign, GO_BUILDINFO_ALIGN);
+
+    unsigned shstr_idx;
+    if (with_bid) {
+        // [2] .note.gnu.build-id: NOTE, ALLOC (verbatim note contents).
+        set_te32(&sh[2].sh_name, 15);
+        set_te32(&sh[2].sh_type, Elf64_Shdr::SHT_NOTE);
+        set_te64(&sh[2].sh_flags, Elf64_Shdr::SHF_ALLOC);
+        set_te64(&sh[2].sh_offset, bid_off);
+        set_te64(&sh[2].sh_size, buildid_data.getSize());
+        set_te64(&sh[2].sh_addralign, 4);
+        // [3] .shstrtab
+        shstr_idx = 3;
+        set_te32(&sh[3].sh_name, 34);
+    }
+    else {
+        // [2] .shstrtab
+        shstr_idx = 2;
+        set_te32(&sh[2].sh_name, 15);
+    }
+    set_te32(&sh[shstr_idx].sh_type, Elf64_Shdr::SHT_STRTAB);
+    set_te64(&sh[shstr_idx].sh_offset,
+             shoff + upx_uint64_t(n_shdr) * sizeof(Elf64_Shdr));
+    set_te64(&sh[shstr_idx].sh_size, shstr_size);
+    set_te64(&sh[shstr_idx].sh_addralign, 1);
+
+    fo->write(mb_go_shdr, mb_go_shdr.getSize());
+    fo->write(with_bid ? go_bid_shstrtab : go_shstrtab, shstr_size);
+    total_out = unsigned(fo->st_size());
+
+    o_elf_shnum = n_shdr;
+    set_te64(&elfout.ehdr.e_shoff, shoff);
+    set_te16(&elfout.ehdr.e_shentsize, sizeof(Elf64_Shdr));
+    set_te16(&elfout.ehdr.e_shnum, n_shdr);
+    set_te16(&elfout.ehdr.e_shstrndx, shstr_idx);
+}
+
 void PackLinuxElf64::pack4(OutputFile *fo, Filter &ft)
 {
     if (!xct_off) {
         overlay_offset = sz_elf_hdrs + sizeof(linfo);
     }
-
     cprElfHdr4 *eho = !xct_off
             ? &elfout  // not shlib
             : (cprElfHdr4 *)lowmem.getVoidPtr();  // shlib
     unsigned penalty = forward_Shdrs(fo, &eho->ehdr); (void)penalty;
 
-    if (opt->o_unix.preserve_build_id) { // FIXME: co-ordinate with forward_Shdrs
+    if (opt->o_unix.preserve_build_id
+    && !(opt->o_unix.preserve_go_buildinfo && go_buildinfo_size)) {
+        // FIXME: co-ordinate with forward_Shdrs
         // calc e_shoff here and write shdrout, then o_shstrtab
         //NOTE: these are pushed last to ensure nothing is stepped on
         //for the UPX structure.
@@ -6811,6 +7348,10 @@ void PackLinuxElf64::pack4(OutputFile *fo, Filter &ft)
 
         fo->write(o_shstrtab, ssize2); total_out += ssize2;
         fo->write(buildid_data, ssize1); total_out += ssize1;
+    }
+
+    if (opt->o_unix.preserve_go_buildinfo && go_buildinfo_size && !xct_off) {
+        emit_go_buildinfo_64(fo);
     }
 
     // ph.u_len and ph.c_len are leftover from earliest days when there was

@@ -743,6 +743,9 @@ static noinline int do_option(int optc, const char *arg) {
     case 679:
         opt->o_unix.catch_sigsegv = true;
         break;
+    case 680:
+        opt->o_unix.preserve_go_buildinfo = true;
+        break;
     // ps1/exe
     case 670:
         opt->ps1_exe.boot_only = true;
@@ -958,6 +961,7 @@ int main_get_options(int argc, char **argv) {
         {"force-pie", 0x90, N, 677},
         {"android-old", 0, N, 678},
         {"catch-sigsegv", 0, N, 679},
+        {"preserve-go-buildinfo", 0, N, 680}, // keep readable Go build info in compressed ELF
         // ps1/exe
         {"boot-only", 0x90, N, 670},
         {"no-align", 0x90, N, 671},

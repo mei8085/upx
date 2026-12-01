@@ -163,6 +163,7 @@ struct Options final {
         bool unmap_all_pages;   // thus /proc/self/exe vanishes
         unsigned char osabi0;   // replacement if 0==.e_ident[EI_OSABI]
         bool preserve_build_id; // copy the build-id to the compressed binary
+        bool preserve_go_buildinfo; // copy Go build info (module/version) to compressed binary
         bool android_shlib;     // keep some ElfXX_Shdr for dlopen()
         bool android_old;       // < Android_10 ==> no memfd_create, inconsistent __NR_ftruncate
         bool force_pie;         // choose DF_1_PIE instead of is_shlib

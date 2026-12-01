@@ -127,10 +127,14 @@ protected:
     char const *shstrtab;
     MemBuffer jump_slots;  // is_asl de-compression fixing
     MemBuffer buildid_data;
+    MemBuffer go_buildinfo_data;  // verbatim Go build info blob (Go 1.18+ inline format)
+    unsigned go_buildinfo_size;  // meaningful bytes within go_buildinfo_data
     MemBuffer note_body;  // concatenated contents of PT_NOTEs, if any
     unsigned note_size;  // total size of PT_NOTEs
     int o_elf_shnum; // num output Shdrs
     static const unsigned char o_shstrtab[];
+    static const unsigned char go_shstrtab[];  // names for --preserve-go-buildinfo
+    static const unsigned char go_bid_shstrtab[];  // both build-id and go-buildinfo
 };
 
 class PackLinuxElf32 : public PackLinuxElf
@@ -162,6 +166,13 @@ protected:
     virtual void pack4(OutputFile *, Filter &) override;  // append pack header
     virtual unsigned forward_Shdrs(OutputFile *fo, Elf32_Ehdr *ehdro);
     virtual void unpack(OutputFile *fo) override;
+    // Locate the Go build info blob inside the input ELF and copy it
+    // verbatim into go_buildinfo_data (Go 1.18+ inline format only).
+    void find_go_buildinfo_32();
+    // Append the saved blob (plus an optional build-id note) at the end of
+    // the compressed output, extend the first writable PT_LOAD to map it,
+    // and emit a .go.buildinfo section header for Go's toolchain.
+    void emit_go_buildinfo_32(OutputFile *fo);
     virtual void un_asl_dynsym(unsigned orig_file_size, OutputFile *);
     virtual void un_shlib_1(
         OutputFile *const fo,
@@ -334,6 +345,13 @@ protected:
     virtual void pack4(OutputFile *, Filter &) override;  // append pack header
     virtual unsigned forward_Shdrs(OutputFile *fo, Elf64_Ehdr *ehdro);
     virtual void unpack(OutputFile *fo) override;
+    // Locate the Go build info blob inside the input ELF and copy it
+    // verbatim into go_buildinfo_data (Go 1.18+ inline format only).
+    void find_go_buildinfo_64();
+    // Append the saved blob (plus an optional build-id note) at the end of
+    // the compressed output, extend the first writable PT_LOAD to map it,
+    // and emit a .go.buildinfo section header for Go's toolchain.
+    void emit_go_buildinfo_64(OutputFile *fo);
     virtual void un_asl_dynsym(unsigned orig_file_size, OutputFile *);
     virtual void un_shlib_1(
         OutputFile *const fo,
