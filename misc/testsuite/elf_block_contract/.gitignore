@@ -1,0 +1,3 @@
+# Generated fixtures produced by elf_block_contract_generate.sh.
+# They are rebuilt locally at test time and must not be committed.
+/elf_block_contract_samples/

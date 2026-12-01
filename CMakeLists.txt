@@ -473,6 +473,12 @@ if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
         include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/self_pack_test.cmake")
         upx_self_pack_test()
     endif()
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT UPX_CONFIG_DISABLE_SELF_PACK_TEST)
+        # ELF compressed-block structure contract for untrusted packed inputs;
+        # builds its own local ELF fixtures, so it needs a working C compiler.
+        include("${CMAKE_CURRENT_SOURCE_DIR}/misc/cmake/elf_block_contract_test.cmake")
+        upx_elf_block_contract_test()
+    endif()
     if(WIN32 AND NOT UPX_CONFIG_DISABLE_SELF_PACK_TEST)
         add_library(upx-test-pe-exact-dll SHARED
                     misc/testsuite/pe_exact_dll.c)
