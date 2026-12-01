@@ -261,6 +261,26 @@ actually accesses this overlaid data.
 
   --overlay=skip    Refuse to compress any program which has an overlay.
 
+ELF executables (Linux and the other supported ELF targets, 32- and
+64-bit) apply the same policy to data appended after the logical end of
+the ELF image.  That boundary is the largest file extent described by
+the ELF header, the program headers and the section headers; everything
+after it is the user's attached resource, and UPX's own PackHeader
+trailer at end of file is never counted as user resource.
+
+With B<--overlay=copy> (the default) the resource is preserved verbatim
+inside the packed file.  UPX emits a minimal null section-header table
+immediately before the resource and points the packed ELF header at it,
+so a program that locates its attached data with the original method
+(C<e_shoff + e_shentsize * e_shnum>, or a magic scan of the file) still
+finds the resource at the ELF-logical boundary.  A small descriptor next
+to UPX's trailer records the resource length and checksum; decompression
+(B<-d>) verifies it and appends the bytes to the reconstructed ELF, so
+the unpacked file is the original file byte for byte.  B<--overlay=strip>
+omits the resource (the unpacked result is the ELF image without the
+attached data), and B<--overlay=skip> refuses to pack an ELF that carries
+such data.
+
 
 
 =head1 ENVIRONMENT VARIABLE

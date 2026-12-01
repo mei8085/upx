@@ -274,6 +274,318 @@ int PackLinuxElf64::is_LOAD(Elf64_Phdr const *phdr) const
     return PT_LOAD == get_te32(&phdr->p_type);
 }
 
+/*************************************************************************
+// ELF trailing appended data ("user overlay")
+//
+// Contract:
+//   elf_end = max extent described by the ELF header, program headers and
+//   section headers; bytes [elf_end, file_size) are the user's appended
+//   resource (the "overlay").  UPX's own PackHeader trailer at EOF is never
+//   part of this region.
+//   --overlay=copy  : the resource is copied verbatim into the packed file
+//                     (after a synthetic null Shdr and before UPX's trailer,
+//                     with an ElfOvlDesc record), so header-based locators
+//                     compute the resource start in the packed file too;
+//                     unpack appends the verified bytes to the reconstructed
+//                     ELF, giving back the original file.
+//   --overlay=strip : the resource is omitted from the packed file and from
+//                     the unpacked output.
+//   --overlay=skip  : packing is refused.
+**************************************************************************/
+
+// Descriptor written immediately before UPX's PackHeader trailer.  It is the
+// only authoritative marker for a user overlay in a packed ELF, so the
+// unpacker never mistakes UPX's own trailer metadata for user resource.
+packed_struct(ElfOvlDesc) { // 12 bytes
+    unsigned char magic[4];     // PackLinuxElf::elf_ovl_magic ("UOV1")
+    unsigned char ovl_size[4];  // TE32: length of the verbatim overlay
+    unsigned char ovl_adler[4];  // TE32: adler32 of the overlay bytes
+};
+static_assert(sizeof(ElfOvlDesc) == 12, "ElfOvlDesc must be 12 bytes");
+
+const unsigned char PackLinuxElf::elf_ovl_magic[4] = { 'U', 'O', 'V', '1' };
+
+unsigned PackLinuxElf::detectElfOverlay()
+{
+    elf_overlay_size = 0;
+    elf_end_offset = 0;
+    elf_image_size = (unsigned) file_size;
+
+    // The pack path has the whole input in file_image.  Fall back to the
+    // historical whole-file behavior if the image is not available.
+    if (file_size < 64 || file_image.getVoidPtr() == nullptr
+    ||  (upx_uint64_t) file_image.getSize() < (upx_uint64_t) file_size)
+        return 0;
+    if ((upx_uint64_t) file_size > 0xffffffffull)
+        return 0;  // the ELF offset machinery below is 32-bit based
+
+    const unsigned char *const base = (const unsigned char *) file_image.getVoidPtr();
+    const upx_uint64_t fsz = (upx_uint64_t) file_size;
+    upx_uint64_t end = 0;
+    auto note_extent = [&](upx_uint64_t off, upx_uint64_t len) {
+        // ignore out-of-range / wrap-around header values
+        if (off <= fsz && len <= fsz - off)
+            end = upx::umax(end, off + len);
+    };
+
+    if (ei_class == Elf32_Ehdr::ELFCLASS32 && fsz >= sizeof(Elf32_Ehdr)) {
+        const upx_uint64_t h_phoff  = get_te32(base + 0x1c);
+        const unsigned h_ehsize     = get_te16(base + 0x28);
+        const unsigned h_phentsize   = get_te16(base + 0x2a);
+        unsigned h_phnum            = get_te16(base + 0x2c);
+        const upx_uint64_t h_shoff  = get_te32(base + 0x20);
+        const unsigned h_shentsize  = get_te16(base + 0x2e);
+        unsigned h_shnum            = get_te16(base + 0x30);
+        // ELF extended section count: e_shnum==0 => real count in Shdr[0].sh_size.
+        if (h_shnum == 0 && h_shoff <= fsz
+        &&  fsz - h_shoff >= sizeof(Elf32_Shdr)) {
+            unsigned const ext = get_te32(base + h_shoff + 0x14 /*Shdr[0].sh_size*/);
+            if (ext != 0 && (upx_uint64_t) ext * sizeof(Elf32_Shdr) <= fsz - h_shoff)
+                h_shnum = ext;
+        }
+
+        note_extent(0, h_ehsize);
+        note_extent(h_phoff, (upx_uint64_t) h_phentsize * h_phnum);
+        note_extent(h_shoff, (upx_uint64_t) h_shentsize * h_shnum);
+
+        if (h_phoff <= fsz && h_phentsize == sizeof(Elf32_Phdr)
+        &&  (upx_uint64_t) h_phnum * sizeof(Elf32_Phdr) <= fsz - h_phoff) {
+            for (unsigned j = 0; j < h_phnum; ++j) {
+                const unsigned char *p = base + h_phoff + (upx_uint64_t) j * sizeof(Elf32_Phdr);
+                note_extent(get_te32(p + 0x04 /*p_offset*/),
+                            get_te32(p + 0x10 /*p_filesz*/));
+            }
+        }
+        if (h_shoff <= fsz && h_shentsize == sizeof(Elf32_Shdr) && h_shnum != 0
+        &&  (upx_uint64_t) h_shnum * sizeof(Elf32_Shdr) <= fsz - h_shoff) {
+            for (unsigned j = 0; j < h_shnum; ++j) {
+                const unsigned char *s = base + h_shoff + (upx_uint64_t) j * sizeof(Elf32_Shdr);
+                const unsigned sh_type = get_te32(s + 0x04 /*sh_type*/);
+                const upx_uint64_t sh_offset = get_te32(s + 0x10 /*sh_offset*/);
+                const upx_uint64_t sh_size   = get_te32(s + 0x14 /*sh_size*/);
+                if (sh_type != (unsigned) Elf32_Shdr::SHT_NOBITS && sh_offset != 0)
+                    note_extent(sh_offset, sh_size);
+            }
+        }
+    }
+    else if (ei_class == Elf64_Ehdr::ELFCLASS64 && fsz >= sizeof(Elf64_Ehdr)) {
+        const upx_uint64_t h_phoff  = get_te64(base + 0x20);
+        const unsigned h_ehsize     = get_te16(base + 0x34);
+        const unsigned h_phentsize   = get_te16(base + 0x36);
+        unsigned h_phnum             = get_te16(base + 0x38);
+        const upx_uint64_t h_shoff  = get_te64(base + 0x28);
+        const unsigned h_shentsize  = get_te16(base + 0x3a);
+        unsigned h_shnum             = get_te16(base + 0x3c);
+        // ELF extended section count: e_shnum==0 => real count in Shdr[0].sh_size.
+        if (h_shnum == 0 && h_shoff <= fsz
+        &&  fsz - h_shoff >= sizeof(Elf64_Shdr)) {
+            unsigned const ext = get_te64(base + h_shoff + 0x20 /*Shdr[0].sh_size*/);
+            if (ext != 0 && (upx_uint64_t) ext * sizeof(Elf64_Shdr) <= fsz - h_shoff)
+                h_shnum = ext;
+        }
+
+        note_extent(0, h_ehsize);
+        note_extent(h_phoff, (upx_uint64_t) h_phentsize * h_phnum);
+        note_extent(h_shoff, (upx_uint64_t) h_shentsize * h_shnum);
+
+        if (h_phoff <= fsz && h_phentsize == sizeof(Elf64_Phdr)
+        &&  (upx_uint64_t) h_phnum * sizeof(Elf64_Phdr) <= fsz - h_phoff) {
+            for (unsigned j = 0; j < h_phnum; ++j) {
+                const unsigned char *p = base + h_phoff + (upx_uint64_t) j * sizeof(Elf64_Phdr);
+                note_extent(get_te64(p + 0x08 /*p_offset*/),
+                            get_te64(p + 0x20 /*p_filesz*/));
+            }
+        }
+        if (h_shoff <= fsz && h_shentsize == sizeof(Elf64_Shdr) && h_shnum != 0
+        &&  (upx_uint64_t) h_shnum * sizeof(Elf64_Shdr) <= fsz - h_shoff) {
+            for (unsigned j = 0; j < h_shnum; ++j) {
+                const unsigned char *s = base + h_shoff + (upx_uint64_t) j * sizeof(Elf64_Shdr);
+                const unsigned sh_type = get_te32(s + 0x04 /*sh_type*/);
+                const upx_uint64_t sh_offset = get_te64(s + 0x18 /*sh_offset*/);
+                const upx_uint64_t sh_size   = get_te64(s + 0x20 /*sh_size*/);
+                if (sh_type != (unsigned) Elf64_Shdr::SHT_NOBITS && sh_offset != 0)
+                    note_extent(sh_offset, sh_size);
+            }
+        }
+    }
+    else {
+        return 0;
+    }
+
+    if (end > fsz)
+        end = fsz;
+    elf_end_offset = (unsigned) end;
+    elf_image_size = (unsigned) end;
+    elf_gap_end = elf_image_size;  // pack-side find_LOAD_gap() bound
+    if (end < fsz)
+        elf_overlay_size = (unsigned) (fsz - end);
+
+    if (elf_overlay_size)
+        info("Found ELF overlay (appended resource): %u bytes at offset %#x",
+             elf_overlay_size, elf_end_offset);
+    return elf_overlay_size;
+}
+
+void PackLinuxElf::checkElfOverlayPolicy()
+{
+    if (elf_overlay_size == 0)
+        return;
+    // Reuse the common policy implementation: logs the size and throws
+    // OverlayException for --overlay=skip.
+    checkOverlay(elf_overlay_size);
+}
+
+unsigned PackLinuxElf::emitElfOverlay(OutputFile *fo, unsigned sh_entsize, bool with_shdr)
+{
+    elf_ovl_shdr_off = 0;
+    elf_ovl_data_off = 0;
+    elf_ovl_desc_off = 0;
+    if (!fo || elf_overlay_size == 0)
+        return 0;
+
+    if (opt->overlay == opt->STRIP_OVERLAY) {
+        infoWarning("stripping ELF overlay: %u bytes", elf_overlay_size);
+        return 0;
+    }
+    if (opt->overlay != opt->COPY_OVERLAY) {
+        throw OverlayException("file has ELF overlay -- skipped; try '--overlay=copy'");
+    }
+
+    // Emit a synthetic null Section header table first.  A resource locator
+    // that computes the appended-data start as e_shoff + e_shentsize*e_shnum
+    // (the canonical ELF "logical end") then lands exactly on the copied
+    // resource in the packed file.
+    unsigned shdr_off = (unsigned) fo->st_size();
+    if (with_shdr && sh_entsize != 0) {
+        MemBuffer zshdr(sh_entsize);
+        zshdr.clear();
+        fo->write(zshdr, sh_entsize);
+        elf_ovl_shdr_off = shdr_off;
+    }
+
+    const unsigned data_off = (unsigned) fo->st_size();
+    elf_ovl_data_off = data_off;
+    info("Copying ELF overlay: %u bytes", elf_overlay_size);
+
+    // Copy the user resource verbatim from the input tail; do not compress it
+    // (it is an external resource, exactly like a PE/DOS overlay).
+    MemBuffer buf(65536);
+    unsigned remain = elf_overlay_size;
+    unsigned adler = upx_adler32(nullptr, 0);
+    fi->seek(elf_end_offset, SEEK_SET);
+    while (remain > 0) {
+        unsigned const len = upx::umin(remain, (unsigned) buf.getSize());
+        fi->readx(buf, len);
+        fo->write(buf, len);
+        adler = upx_adler32(buf, len, adler);
+        remain -= len;
+    }
+
+    // Descriptor immediately before UPX's PackHeader trailer.
+    const unsigned desc_off = (unsigned) fo->st_size();
+    elf_ovl_desc_off = desc_off;
+    ElfOvlDesc desc;
+    memset(&desc, 0, sizeof(desc));
+    memcpy(desc.magic, elf_ovl_magic, sizeof(elf_ovl_magic));
+    set_te32(desc.ovl_size, elf_overlay_size);
+    set_te32(desc.ovl_adler, adler);
+    fo->write(&desc, sizeof(desc));
+
+    return elf_ovl_shdr_off;
+}
+
+// Read and validate the descriptor at file_size - (PackHeader + word + desc).
+// Returns the user overlay size, or 0 if the packed file has no ELF overlay
+// descriptor (legacy UPX output or --overlay=strip).
+unsigned PackLinuxElf::peekElfOverlaySize()
+{
+    elf_ovl_in_packed = 0;
+    if (opt->cmd == CMD_COMPRESS)
+        return 0;  // only meaningful while unpacking
+    const unsigned trailer_tail = (unsigned) ph.getPackHeaderSize() + 4; // PH + overlay_offset word
+    if ((upx_uint64_t) file_size < (upx_uint64_t) trailer_tail + sizeof(ElfOvlDesc))
+        return 0;
+
+    const upx_off_t save_pos = fi->tell();
+    unsigned result = 0;
+    try {
+        const unsigned desc_off = (unsigned) file_size - trailer_tail - sizeof(ElfOvlDesc);
+        ElfOvlDesc desc;
+        fi->seek(desc_off, SEEK_SET);
+        fi->readx(&desc, sizeof(desc));
+        if (memcmp(desc.magic, elf_ovl_magic, sizeof(elf_ovl_magic)) == 0) {
+            unsigned const ovl_size = get_te32(desc.ovl_size);
+            if (ovl_size != 0 && (upx_uint64_t) ovl_size <= desc_off)
+                result = ovl_size;
+        }
+    } catch (const Exception &) {
+        result = 0;
+    }
+    fi->seek(save_pos, SEEK_SET);
+    elf_ovl_in_packed = result;
+    return result;
+}
+
+void PackLinuxElf::restoreElfOverlay(OutputFile *fo)
+{
+    if (opt->cmd == CMD_COMPRESS)
+        return;
+    const unsigned trailer_tail = (unsigned) ph.getPackHeaderSize() + 4;
+    if ((upx_uint64_t) file_size < (upx_uint64_t) trailer_tail + sizeof(ElfOvlDesc))
+        return;
+
+    const unsigned desc_off = (unsigned) file_size - trailer_tail - sizeof(ElfOvlDesc);
+    ElfOvlDesc desc;
+    fi->seek(desc_off, SEEK_SET);
+    fi->readx(&desc, sizeof(desc));
+    if (memcmp(desc.magic, elf_ovl_magic, sizeof(elf_ovl_magic)) != 0)
+        return;  // no user overlay: legacy packed file or --overlay=strip
+
+    const unsigned ovl_size = get_te32(desc.ovl_size);
+    const unsigned ovl_adler = get_te32(desc.ovl_adler);
+    if (ovl_size == 0 || (upx_uint64_t) ovl_size > desc_off)
+        throwCantUnpack("bad ELF overlay descriptor");
+    const unsigned data_off = desc_off - ovl_size;
+
+    // Verify the verbatim resource against its stored checksum.
+    MemBuffer buf(65536);
+    unsigned remain = ovl_size;
+    unsigned adler = upx_adler32(nullptr, 0);
+    fi->seek(data_off, SEEK_SET);
+    while (remain > 0) {
+        unsigned const len = upx::umin(remain, (unsigned) buf.getSize());
+        fi->readx(buf, len);
+        adler = upx_adler32(buf, len, adler);
+        remain -= len;
+    }
+    if (adler != ovl_adler)
+        throwChecksumError();
+
+    if (opt->overlay == opt->SKIP_OVERLAY)
+        throw OverlayException("file has ELF overlay -- skipped; try '--overlay=copy'");
+    if (opt->overlay == opt->STRIP_OVERLAY) {
+        infoWarning("stripping ELF overlay: %u bytes", ovl_size);
+        return;
+    }
+    if (opt->overlay != opt->COPY_OVERLAY)
+        return;
+
+    info("Restoring ELF overlay: %u bytes", ovl_size);
+    if (!fo)
+        return;  // --test: descriptor + checksum already verified
+
+    if (!opt->to_stdout)
+        fo->seek(0, SEEK_END);
+    remain = ovl_size;
+    fi->seek(data_off, SEEK_SET);
+    while (remain > 0) {
+        unsigned const len = upx::umin(remain, (unsigned) buf.getSize());
+        fi->readx(buf, len);
+        fo->write(buf, len);
+        remain -= len;
+    }
+}
+
 void
 PackLinuxElf32::PackLinuxElf32help1(InputFile *f)
 {
@@ -3540,10 +3852,22 @@ proceed: ;
     assert(exetype == 1);
     exetype = 0;
 
+    // ELF trailing appended data (user overlay): detect the boundary and
+    // apply the --overlay=copy|strip|skip contract.  The compressed image
+    // covers only the ELF logical image [0, elf_image_size); the overlay is
+    // handled verbatim by emitElfOverlay()/restoreElfOverlay().
+    detectElfOverlay();
+    checkElfOverlayPolicy();  // may throw OverlayException for --overlay=skip
+    // p_info.p_filesize records the reconstructed ELF image size; the user
+    // overlay is restored separately via the ElfOvlDesc.  ph.u_file_size
+    // keeps the true whole-input size for the UI and the PackHeader.
+    p_info_filesize = elf_image_size;
+
     // set options
     // this->blocksize: avoid over-allocating.
-    // (file_size - max_offset): debug info, non-globl symbols, etc.
-    opt->o_unix.blocksize = blocksize = UPX_MAX(max_LOADsz, (unsigned)(file_size - max_offset));
+    // (elf_image_size - max_offset): debug info, non-globl symbols, etc.
+    opt->o_unix.blocksize = blocksize = UPX_MAX(max_LOADsz,
+        elf_image_size - (unsigned) max_offset);
     return true;
 }
 
@@ -3845,10 +4169,19 @@ proceed: ;
     assert(exetype == 1);
     exetype = 0;
 
+    // ELF trailing appended data (user overlay): see PackLinuxElf::detectElfOverlay.
+    detectElfOverlay();
+    checkElfOverlayPolicy();  // may throw OverlayException for --overlay=skip
+    // p_info.p_filesize records the reconstructed ELF image size; the user
+    // overlay is restored separately via the ElfOvlDesc.  ph.u_file_size
+    // keeps the true whole-input size for the UI and the PackHeader.
+    p_info_filesize = elf_image_size;
+
     // set options
     // this->blocksize: avoid over-allocating.
-    // (file_size - max_offset): debug info, non-globl symbols, etc.
-    opt->o_unix.blocksize = blocksize = UPX_MAX(max_LOADsz, file_size - max_offset);
+    // (elf_image_size - max_offset): debug info, non-globl symbols, etc.
+    opt->o_unix.blocksize = blocksize = UPX_MAX(max_LOADsz,
+        (upx_uint64_t) elf_image_size - max_offset);
     return true;
 }
 
@@ -4490,7 +4823,7 @@ void PackLinuxElf32::pack1(OutputFile * /*fo*/, Filter &ft)
                     }
                 }
             }
-            unsigned const sz_tail = file_size - max_offset;  // debuginfo, etc.
+            unsigned const sz_tail = elf_image_size - max_offset;  // debuginfo, etc.; ELF image only (user overlay is separate)
             if (sz_tail) {
                 fi->seek(max_offset, SEEK_SET);
                 fi->readx(ibuf, sz_tail);
@@ -5355,7 +5688,7 @@ void PackLinuxElf64::pack1(OutputFile * /*fo*/, Filter &ft)
                     }
                 }
             }
-            unsigned const sz_tail = file_size - max_offset;  // debuginfo, etc.
+            unsigned const sz_tail = elf_image_size - max_offset;  // debuginfo, etc.; ELF image only (user overlay is separate)
             if (sz_tail) {
                 fi->seek(max_offset, SEEK_SET);
                 fi->readx(ibuf, sz_tail);
@@ -5515,7 +5848,7 @@ unsigned PackLinuxElf32::find_LOAD_gap(
     }
     unsigned const hi = get_te32(&phdr[k].p_offset) +
                         get_te32(&phdr[k].p_filesz);
-    unsigned lo = ph.u_file_size;
+    unsigned lo = elf_gap_end ? elf_gap_end : ph.u_file_size;
     if (lo < hi)
         throwCantPack("bad input: PT_LOAD beyond end-of-file");
     unsigned j = k;
@@ -5872,7 +6205,7 @@ int PackLinuxElf32::pack2(OutputFile *fo, Filter &ft)
         total_in += find_LOAD_gap(phdri, k, e_phnum);
     }
 
-    if (total_in != (u32_t)file_size)
+    if (total_in != (u32_t)elf_image_size)
         throwEOFException();
 
     return 0;  // omit end-of-compression bhdr for now
@@ -5893,7 +6226,7 @@ unsigned PackLinuxElf64::find_LOAD_gap(
     }
     unsigned const hi = get_te64(&phdr[k].p_offset) +
                         get_te64(&phdr[k].p_filesz);
-    unsigned lo = ph.u_file_size;
+    unsigned lo = elf_gap_end ? elf_gap_end : ph.u_file_size;
     if (lo < hi)
         throwCantPack("bad input: PT_LOAD beyond end-of-file");
     unsigned j = k;
@@ -6150,7 +6483,7 @@ int PackLinuxElf64::pack2(OutputFile *fo, Filter &ft)
         total_in += find_LOAD_gap(phdri, k, e_phnum);
     }
 
-    if (total_in != (u32_t)file_size)
+    if (total_in != (u32_t)elf_image_size)
         throwEOFException();
 
     return 0;  // omit end-of-compression bhdr for now
@@ -6735,6 +7068,11 @@ void PackLinuxElf32::pack4(OutputFile *fo, Filter &ft)
         fo->write(buildid_data, ssize1); total_out += ssize1;
     }
 
+    // Emit the ELF user overlay (verbatim resource + descriptor + synthetic
+    // null Shdr) BEFORE UPX's own PackHeader trailer, which stays at EOF so
+    // that PackUnix::canUnpack()'s tail scan keeps working unchanged.
+    unsigned const ovl_shdr_off = emitElfOverlay(fo, sizeof(Elf32_Shdr), 0 == xct_off);
+
     // ph.u_len and ph.c_len are leftover from earliest days when there was
     // only one compressed extent.  Use a good analogy for multiple extents.
     ph.u_len = file_size;
@@ -6775,6 +7113,17 @@ void PackLinuxElf32::pack4(OutputFile *fo, Filter &ft)
         set_te32(&eho->phdr[C_TEXT].p_filesz, sz_pack2 + lsize);
                   eho->phdr[C_TEXT].p_memsz = eho->phdr[C_TEXT].p_filesz;
 
+        if (ovl_shdr_off) {
+            // Point the packed Ehdr at the synthetic null Shdr table that
+            // immediately precedes the preserved resource, so the original
+            // header-based locator (e_shoff + e_shentsize*e_shnum) finds the
+            // copied overlay at elf_ovl_data_off.
+            set_te32(&eho->ehdr.e_shoff, ovl_shdr_off);
+            set_te16(&eho->ehdr.e_shentsize, sizeof(Elf32_Shdr));
+            set_te16(&eho->ehdr.e_shnum, 1);
+            set_te16(&eho->ehdr.e_shstrndx, 0);
+        }
+
         fo->seek(0, SEEK_SET);
         fo->rewrite(&eho->ehdr, sizeof(Elf32_Ehdr) + 2* sizeof(Elf32_Phdr));  // C_BASE, C_TEXT
         fo->seek(overlay_offset - sizeof(l_info), SEEK_SET);
@@ -6812,6 +7161,11 @@ void PackLinuxElf64::pack4(OutputFile *fo, Filter &ft)
         fo->write(o_shstrtab, ssize2); total_out += ssize2;
         fo->write(buildid_data, ssize1); total_out += ssize1;
     }
+
+    // Emit the ELF user overlay (verbatim resource + descriptor + synthetic
+    // null Shdr) BEFORE UPX's own PackHeader trailer, which stays at EOF so
+    // that PackUnix::canUnpack()'s tail scan keeps working unchanged.
+    unsigned const ovl_shdr_off = emitElfOverlay(fo, sizeof(Elf64_Shdr), 0 == xct_off);
 
     // ph.u_len and ph.c_len are leftover from earliest days when there was
     // only one compressed extent.  Use a good analogy for multiple extents.
@@ -6853,6 +7207,17 @@ void PackLinuxElf64::pack4(OutputFile *fo, Filter &ft)
         // But strict SELinux (or PaX, grSecurity) disallows PF_W with PF_X.
         set_te64(&eho->phdr[C_TEXT].p_filesz, sz_pack2 + lsize);
                   eho->phdr[C_TEXT].p_memsz = eho->phdr[C_TEXT].p_filesz;
+
+        if (ovl_shdr_off) {
+            // Point the packed Ehdr at the synthetic null Shdr table that
+            // immediately precedes the preserved resource, so the original
+            // header-based locator (e_shoff + e_shentsize*e_shnum) finds the
+            // copied overlay at elf_ovl_data_off.
+            set_te64(&eho->ehdr.e_shoff, ovl_shdr_off);
+            set_te16(&eho->ehdr.e_shentsize, sizeof(Elf64_Shdr));
+            set_te16(&eho->ehdr.e_shnum, 1);
+            set_te16(&eho->ehdr.e_shstrndx, 0);
+        }
 
         fo->seek(0, SEEK_SET);
         fo->rewrite(&eho->ehdr, sizeof(Elf64_Ehdr) + 2* sizeof(Elf64_Phdr));  // C_BASE, C_TEXT
@@ -7890,7 +8255,14 @@ void PackLinuxElf64::unpack(OutputFile *fo)
     p_info hbuf;  fi->readx(&hbuf, sizeof(hbuf));
     unsigned orig_file_size = get_te32(&hbuf.p_filesize);
     blocksize = get_te32(&hbuf.p_blocksize);
-    if ((u32_t)file_size > orig_file_size || blocksize > orig_file_size
+    // The compressed stream reconstructs exactly the ELF logical image whose
+    // size is recorded in p_info (the user overlay is restored afterwards).
+    elf_gap_end = orig_file_size;
+    // A copy-packed ELF carries the user overlay verbatim after the compressed
+    // image; its length is given by the ElfOvlDesc next to UPX's trailer.
+    unsigned const ovl_packed_size = peekElfOverlaySize();
+    if ((u32_t)file_size > orig_file_size + ovl_packed_size + 65536u
+    || blocksize > orig_file_size
         || (orig_file_size >> 8) > (u32_t)file_size  // heuristic anti-fuzz
         ||      (blocksize >> 8) > (u32_t)file_size
         || !mem_size_valid(1, blocksize, OVERHEAD))
@@ -8179,6 +8551,10 @@ void PackLinuxElf64::unpack(OutputFile *fo)
     // finally test the checksums
     if (ph.c_adler != c_adler || ph.u_adler != u_adler)
         throwChecksumError();
+
+    // Re-attach the verbatim user overlay (copy policy); validates the
+    // descriptor/checksum and honors --overlay=strip|skip as well.
+    restoreElfOverlay(fo);
 }
 
 
@@ -9178,7 +9554,14 @@ void PackLinuxElf32::unpack(OutputFile *fo)
     p_info hbuf;  fi->readx(&hbuf, sizeof(hbuf));
     unsigned orig_file_size = get_te32(&hbuf.p_filesize);
     blocksize = get_te32(&hbuf.p_blocksize);
-    if ((u32_t)file_size > orig_file_size || blocksize > orig_file_size
+    // The compressed stream reconstructs exactly the ELF logical image whose
+    // size is recorded in p_info (the user overlay is restored afterwards).
+    elf_gap_end = orig_file_size;
+    // A copy-packed ELF carries the user overlay verbatim after the compressed
+    // image; its length is given by the ElfOvlDesc next to UPX's trailer.
+    unsigned const ovl_packed_size = peekElfOverlaySize();
+    if ((u32_t)file_size > orig_file_size + ovl_packed_size + 65536u
+    || blocksize > orig_file_size
         || (orig_file_size >> 8) > (u32_t)file_size  // heuristic anti-fuzz
         ||      (blocksize >> 8) > (u32_t)file_size
         || !mem_size_valid(1, blocksize, OVERHEAD))
@@ -9444,6 +9827,10 @@ void PackLinuxElf32::unpack(OutputFile *fo)
     // finally test the checksums
     if (ph.c_adler != c_adler || ph.u_adler != u_adler)
         throwChecksumError();
+
+    // Re-attach the verbatim user overlay (copy policy); validates the
+    // descriptor/checksum and honors --overlay=strip|skip as well.
+    restoreElfOverlay(fo);
 }
 
 void PackLinuxElf::unpack(OutputFile * /*fo*/)

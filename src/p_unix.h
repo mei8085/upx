@@ -99,6 +99,11 @@ protected:
     unsigned blocksize;
     unsigned progid;              // program id
     unsigned overlay_offset;      // used when decompressing
+    // 0 => p_info.p_filesize records Packer::file_size (the whole input).
+    // Formats that split a user overlay off the compressed image (ELF) set
+    // this to the size of the logical image that the compressed stream
+    // reconstructs; the overlay is handled separately by the --overlay policy.
+    unsigned p_info_filesize;
 
     MemBuffer loader;
     int lsize;

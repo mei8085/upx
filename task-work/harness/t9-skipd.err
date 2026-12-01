@@ -1,0 +1,1 @@
+upx: /srv/fb2/mei8085/0662-upx-10-80a2d988/task-work/harness/t1/app: OverlayException: file has ELF overlay -- skipped; try '--overlay=copy'

@@ -131,6 +131,50 @@ protected:
     unsigned note_size;  // total size of PT_NOTEs
     int o_elf_shnum; // num output Shdrs
     static const unsigned char o_shstrtab[];
+
+    //
+    // ELF trailing appended data ("user overlay") contract
+    //
+    // An ELF executable may carry application resources after the logical
+    // end of the ELF image (the last extent described by the ELF/Program/
+    // Section headers).  That trailing region is USER data: it is never part
+    // of the ELF structure and must not be confused with UPX's own trailer
+    // (the PackHeader plus the trailing overlay_offset word at EOF).
+    // The existing --overlay=copy|strip|skip policy is applied to this region
+    // with the same meaning as for PE/DOS formats:
+    //   copy  (default): the resource is copied verbatim into the packed file
+    //                    (with a synthetic null Shdr so header-based
+    //                    locators still find it), and unpack appends it to
+    //                    the reconstructed ELF, yielding the original content;
+    //   strip: the resource is dropped and is neither copied nor restored;
+    //   skip:  packing is refused with an OverlayException.
+    unsigned elf_overlay_size = 0;     // user overlay bytes in the input
+    unsigned elf_end_offset = 0;       // input offset where the overlay begins
+    unsigned elf_image_size = 0;       // ELF logical image size compressed/restored
+    unsigned elf_ovl_shdr_off = 0;     // packed output: synthetic Shdr table offset
+    unsigned elf_ovl_data_off = 0;      // packed output: copied overlay data offset
+    unsigned elf_ovl_desc_off = 0;      // packed output: ElfOvlDesc offset
+    unsigned elf_ovl_in_packed = 0;    // unpack side: overlay size from descriptor
+    // Bound for find_LOAD_gap(): the end of the ELF logical image that the
+    // compressed stream covers.  0 => use ph.u_file_size (legacy whole file).
+    // Set to elf_image_size while packing a split-overlay input and to the
+    // p_info.p_filesize while unpacking.
+    unsigned elf_gap_end = 0;
+
+    static const unsigned char elf_ovl_magic[4]; // "UOV1" (ELF Overlay V1)
+
+    // Compute elf_end_offset/elf_overlay_size/elf_image_size from the input
+    // ELF headers (using the whole-file file_image).  Returns overlay size.
+    unsigned detectElfOverlay();
+    // Apply the --overlay policy to the detected overlay (skip => throw).
+    void checkElfOverlayPolicy();
+    // Pack side: emit synthetic Shdr + verbatim overlay + descriptor before
+    // UPX's own PackHeader trailer.  Returns the synthetic Shdr table offset
+    // (0 if no Shdr table was emitted).
+    unsigned emitElfOverlay(OutputFile *fo, unsigned sh_entsize, bool with_shdr);
+    // Unpack side: locate/verify the descriptor and restore the overlay.
+    unsigned peekElfOverlaySize();
+    void restoreElfOverlay(OutputFile *fo);
 };
 
 class PackLinuxElf32 : public PackLinuxElf

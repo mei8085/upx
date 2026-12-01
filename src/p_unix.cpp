@@ -47,7 +47,7 @@
 **************************************************************************/
 
 PackUnix::PackUnix(InputFile *f) :
-    super(f), exetype(0), blocksize(0), overlay_offset(0), lsize(0),
+    super(f), exetype(0), blocksize(0), overlay_offset(0), p_info_filesize(0), lsize(0),
     methods_used(0), szb_info(sizeof(b_info))
 {
     COMPILE_TIME_ASSERT(sizeof(Elf32_Ehdr) == 52)
@@ -309,7 +309,10 @@ void PackUnix::pack(OutputFile *fo)
     if (fo->st_size()) { // Only append if pack1 actually wrote something.
         p_info hbuf;
         set_te32(&hbuf.p_progid, progid);
-        set_te32(&hbuf.p_filesize, file_size);
+        // Formats with a split user overlay record only the compressed image
+        // size here; the overlay is restored separately by the unpacker.
+        unsigned const p_filesize = p_info_filesize ? p_info_filesize : (unsigned)file_size;
+        set_te32(&hbuf.p_filesize, p_filesize);
         set_te32(&hbuf.p_blocksize, blocksize);
         fo->write(&hbuf, sizeof(hbuf));
     }
